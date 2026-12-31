@@ -6,6 +6,8 @@ private let remoteLog = OSLog(subsystem: "com.foxsay", category: "REMOTE-LLM")
 /// Error types for remote LLM service
 public enum RemoteLLMError: Error, LocalizedError {
     case invalidURL
+    case missingAPIKey
+    case noTextModels
     case connectionFailed(String)
     case requestFailed(Int, String)
     case noResponse
@@ -16,6 +18,10 @@ public enum RemoteLLMError: Error, LocalizedError {
         switch self {
         case .invalidURL:
             return "Invalid server URL"
+        case .missingAPIKey:
+            return "Enter an API key to list models."
+        case .noTextModels:
+            return "No text models found. You can still enter a model ID manually."
         case .connectionFailed(let message):
             return "Connection failed: \(message)"
         case .requestFailed(let status, let message):
@@ -32,16 +38,22 @@ public enum RemoteLLMError: Error, LocalizedError {
 
 /// HTTP client for OpenAI-compatible LLM APIs
 public actor RemoteLLMService: TextTransformer {
+    typealias SendRequest = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
     private let provider: RemoteProvider
-    private let session: URLSession
+    private let send: SendRequest
 
     public init(provider: RemoteProvider) {
-        self.provider = provider
-
-        let config = URLSessionConfiguration.default
+        let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 120
-        self.session = URLSession(configuration: config)
+        let session = URLSession(configuration: config)
+        self.init(provider: provider) { try await session.data(for: $0) }
+    }
+
+    init(provider: RemoteProvider, send: @escaping SendRequest) {
+        self.provider = provider
+        self.send = send
     }
 
     public var isAvailable: Bool {
@@ -50,70 +62,14 @@ public actor RemoteLLMService: TextTransformer {
         }
     }
 
-    /// Add authentication header based on provider type
-    private func addAuthenticationHeader(to request: inout URLRequest) {
-        guard let apiKey = provider.apiKey, !apiKey.isEmpty else { return }
-
-        // Anthropic uses x-api-key header instead of Authorization: Bearer
-        if provider.baseURL.contains("anthropic.com") {
-            request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        } else {
-            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        }
-    }
-
-    /// Test connection to the remote server by fetching available models
+    /// Test the configured credentials by listing text models without running inference.
     public func testConnection() async -> Result<[String], RemoteLLMError> {
-        guard let baseURL = URL(string: provider.baseURL) else {
-            return .failure(.invalidURL)
-        }
-
-        let modelsURL = baseURL.appendingPathComponent("models")
-        var request = URLRequest(url: modelsURL)
-        request.httpMethod = "GET"
-
-        // Add authentication header based on provider
-        addAuthenticationHeader(to: &request)
-
         do {
-            let (data, response) = try await session.data(for: request)
-
-            guard let httpResponse = response as? HTTPURLResponse else {
-                return .failure(.noResponse)
-            }
-
-            guard httpResponse.statusCode == 200 else {
-                let errorMessage = String(data: data, encoding: .utf8) ?? "Unknown error"
-                return .failure(.requestFailed(httpResponse.statusCode, errorMessage))
-            }
-
-            // Parse the models response
-            struct ModelsResponse: Decodable {
-                let data: [ModelInfo]?
-
-                struct ModelInfo: Decodable {
-                    let id: String
-                }
-            }
-
-            let modelsResponse = try JSONDecoder().decode(ModelsResponse.self, from: data)
-
-            // Filter models based on provider
-            // OpenAI needs filtering to exclude non-chat models (reasoning models like o1, o3)
-            // Other providers: include all models
-            let isOpenAI = provider.baseURL.contains("openai.com")
-            let chatModels = modelsResponse.data?.filter { model in
-                guard isOpenAI else { return true }
-                let id = model.id.lowercased()
-                // For OpenAI, include chat models (gpt-5-chat, gpt-4o, gpt-3.5-turbo, etc.)
-                return id.contains("chat") || id.contains("gpt-4o") || id.contains("gpt-3.5") || id.contains("turbo")
-            }
-
-            let modelIds = chatModels?.map { $0.id } ?? []
-            return .success(modelIds)
+            return .success(try await provider.endpoint.modelIDs(using: send))
         } catch let error as RemoteLLMError {
             return .failure(error)
+        } catch is DecodingError {
+            return .failure(.decodingFailed("Invalid model list"))
         } catch {
             return .failure(.connectionFailed(error.localizedDescription))
         }
@@ -121,7 +77,8 @@ public actor RemoteLLMService: TextTransformer {
 
     /// Transform text using the remote LLM
     public func transform(_ text: String, prompt: String) async throws -> String {
-        guard let baseURL = URL(string: provider.baseURL) else {
+        let endpoint = provider.endpoint
+        guard let baseURL = endpoint.baseURL else {
             throw RemoteLLMError.invalidURL
         }
 
@@ -145,7 +102,7 @@ public actor RemoteLLMService: TextTransformer {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         // Add authentication header based on provider
-        addAuthenticationHeader(to: &request)
+        endpoint.authenticate(&request)
 
         // Build the request body
         // Use max_completion_tokens (required for OpenAI's newer models: gpt-4o, gpt-5, o1, etc.)
@@ -168,7 +125,7 @@ public actor RemoteLLMService: TextTransformer {
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
 
         // Make the request
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await send(request)
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw RemoteLLMError.noResponse

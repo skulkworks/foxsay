@@ -4,17 +4,29 @@ import os.log
 private let providerLog = OSLog(subsystem: "com.foxsay", category: "LLM-PROVIDER")
 
 /// Result of a connection test to a remote provider
-public enum ConnectionTestResult: Equatable {
+public enum ConnectionTestResult: Equatable, Sendable {
     case idle
     case testing
     case success([String])
     case failure(String)
+
+    init(_ result: Result<[String], RemoteLLMError>) {
+        switch result {
+        case .success(let ids): self = .success(ids)
+        case .failure(let error): self = .failure(error.localizedDescription)
+        }
+    }
 }
 
 /// Central coordinator for LLM providers (local and remote)
 @MainActor
 public class LLMProviderManager: ObservableObject {
-    public static let shared = LLMProviderManager()
+    public static let shared = LLMProviderManager(defaults: .standard)
+
+    typealias ModelList = Result<[String], RemoteLLMError>
+    private let defaults: UserDefaults
+    private let listModels: @MainActor (RemoteProvider) async -> ModelList
+    private var activeTests: [UUID: Task<ModelList, Never>] = [:]
 
     // MARK: - UserDefaults Keys
 
@@ -27,7 +39,7 @@ public class LLMProviderManager: ObservableObject {
     /// The type of provider currently selected
     @Published public var providerType: LLMProviderType {
         didSet {
-            UserDefaults.standard.set(providerType.rawValue, forKey: Self.providerTypeKey)
+            defaults.set(providerType.rawValue, forKey: Self.providerTypeKey)
             os_log(.info, log: providerLog, "Provider type changed to: %{public}@", providerType.rawValue)
         }
     }
@@ -43,18 +55,15 @@ public class LLMProviderManager: ObservableObject {
     @Published public var selectedRemoteProviderId: UUID? {
         didSet {
             if let id = selectedRemoteProviderId {
-                UserDefaults.standard.set(id.uuidString, forKey: Self.selectedRemoteProviderIdKey)
+                defaults.set(id.uuidString, forKey: Self.selectedRemoteProviderIdKey)
             } else {
-                UserDefaults.standard.removeObject(forKey: Self.selectedRemoteProviderIdKey)
+                defaults.removeObject(forKey: Self.selectedRemoteProviderIdKey)
             }
         }
     }
 
-    /// Connection test result for each provider (keyed by UUID)
-    @Published public var connectionTestResults: [UUID: ConnectionTestResult] = [:]
-
-    /// Cached available models for each provider (keyed by UUID) - persists for session
-    @Published public var cachedModels: [UUID: [String]] = [:]
+    /// Successful results also serve as the in-memory model cache.
+    @Published public private(set) var connectionTestResults: [UUID: ConnectionTestResult] = [:]
 
     // MARK: - Computed Properties
 
@@ -93,9 +102,17 @@ public class LLMProviderManager: ObservableObject {
 
     // MARK: - Initialization
 
-    private init() {
+    init(
+        defaults: UserDefaults,
+        listModels: @escaping @MainActor (RemoteProvider) async -> ModelList = {
+            await RemoteLLMService(provider: $0).testConnection()
+        }
+    ) {
+        self.defaults = defaults
+        self.listModels = listModels
+
         // Load provider type
-        if let typeString = UserDefaults.standard.string(forKey: Self.providerTypeKey),
+        if let typeString = defaults.string(forKey: Self.providerTypeKey),
            let type = LLMProviderType(rawValue: typeString) {
             providerType = type
         } else {
@@ -103,7 +120,7 @@ public class LLMProviderManager: ObservableObject {
         }
 
         // Load remote providers
-        if let data = UserDefaults.standard.data(forKey: Self.remoteProvidersKey),
+        if let data = defaults.data(forKey: Self.remoteProvidersKey),
            let providers = try? JSONDecoder().decode([RemoteProvider].self, from: data) {
             remoteProviders = providers
             // Ensure all built-in presets exist (restore any that were deleted)
@@ -114,7 +131,7 @@ public class LLMProviderManager: ObservableObject {
         }
 
         // Load selected remote provider ID
-        if let idString = UserDefaults.standard.string(forKey: Self.selectedRemoteProviderIdKey),
+        if let idString = defaults.string(forKey: Self.selectedRemoteProviderIdKey),
            let id = UUID(uuidString: idString) {
             selectedRemoteProviderId = id
         }
@@ -154,7 +171,7 @@ public class LLMProviderManager: ObservableObject {
     }
 
     /// Update an existing remote provider
-    /// Returns true if credentials changed (API key, URL, or model)
+    /// Changing the model does not affect the endpoint's catalog or credentials.
     @discardableResult
     public func updateProvider(_ provider: RemoteProvider) -> Bool {
         guard let index = remoteProviders.firstIndex(where: { $0.id == provider.id }) else {
@@ -162,15 +179,11 @@ public class LLMProviderManager: ObservableObject {
         }
 
         let oldProvider = remoteProviders[index]
-        let credentialsChanged = oldProvider.apiKey != provider.apiKey ||
-                                 oldProvider.baseURL != provider.baseURL ||
-                                 oldProvider.modelName != provider.modelName
-
+        let credentialsChanged = oldProvider.endpoint != provider.endpoint
         var updatedProvider = provider
-        // Reset verification if credentials changed
+        updatedProvider.isVerified = !credentialsChanged && oldProvider.isVerified
         if credentialsChanged {
-            updatedProvider.isVerified = false
-            connectionTestResults[provider.id] = .idle
+            resetConnectionTest(for: provider)
         }
 
         remoteProviders[index] = updatedProvider
@@ -187,7 +200,8 @@ public class LLMProviderManager: ObservableObject {
         if selectedRemoteProviderId == provider.id {
             selectedRemoteProviderId = nil
         }
-        connectionTestResults.removeValue(forKey: provider.id)
+        activeTests.removeValue(forKey: provider.id)?.cancel()
+        connectionTestResults[provider.id] = nil
     }
 
     /// Select a remote provider (also switches to remote mode and deactivates local model)
@@ -220,37 +234,52 @@ public class LLMProviderManager: ObservableObject {
         os_log(.info, log: providerLog, "All providers deactivated")
     }
 
-    /// Test connection to a remote provider
+    /// Commit the editor's result only on save. A cancelled edit must not change the saved catalog.
+    func saveProvider(_ provider: RemoteProvider, discovery: ConnectionTestResult) {
+        let needsTest: Bool
+        if remoteProviders.contains(where: { $0.id == provider.id }) {
+            needsTest = updateProvider(provider)
+        } else {
+            addProvider(provider)
+            needsTest = true
+        }
+
+        switch discovery {
+        case .success, .failure:
+            record(discovery, for: provider)
+        case .idle, .testing:
+            if (needsTest || discovery == .testing) && provider.endpoint.canListModels {
+                Task { await testConnection(for: provider) }
+            }
+        }
+    }
+
+    /// Ignore responses from a previous key, URL, deleted provider or superseded test.
     public func testConnection(for provider: RemoteProvider) async {
+        guard remoteProviders.contains(where: { $0.id == provider.id && $0.endpoint == provider.endpoint }) else { return }
+        let test = Task { await listModels(provider) }
+        activeTests.updateValue(test, forKey: provider.id)?.cancel()
         connectionTestResults[provider.id] = .testing
+        let result = await test.value
+        guard !test.isCancelled else { return }
+        record(ConnectionTestResult(result), for: provider)
+    }
 
-        let service = RemoteLLMService(provider: provider)
-        let result = await service.testConnection()
-
-        switch result {
-        case .success(let models):
-            connectionTestResults[provider.id] = .success(models)
-            // Cache the models for this provider
-            cachedModels[provider.id] = models
-            // Mark provider as verified on success
-            if let index = remoteProviders.firstIndex(where: { $0.id == provider.id }) {
-                remoteProviders[index].isVerified = true
-            }
-            os_log(.info, log: providerLog, "Connection test succeeded for %{public}@: %d models",
-                   provider.name, models.count)
-        case .failure(let error):
-            connectionTestResults[provider.id] = .failure(error.localizedDescription)
-            // Mark provider as not verified on failure
-            if let index = remoteProviders.firstIndex(where: { $0.id == provider.id }) {
-                remoteProviders[index].isVerified = false
-            }
-            os_log(.error, log: providerLog, "Connection test failed for %{public}@: %{public}@",
-                   provider.name, error.localizedDescription)
+    private func record(_ result: ConnectionTestResult, for provider: RemoteProvider) {
+        guard let index = remoteProviders.firstIndex(where: { $0.id == provider.id }),
+              remoteProviders[index].endpoint == provider.endpoint else { return }
+        activeTests.removeValue(forKey: provider.id)?.cancel()
+        connectionTestResults[provider.id] = result
+        if case .success = result {
+            remoteProviders[index].isVerified = true
+        } else {
+            remoteProviders[index].isVerified = false
         }
     }
 
     /// Reset connection test result for a provider
     public func resetConnectionTest(for provider: RemoteProvider) {
+        activeTests.removeValue(forKey: provider.id)?.cancel()
         connectionTestResults[provider.id] = .idle
     }
 
@@ -258,7 +287,7 @@ public class LLMProviderManager: ObservableObject {
 
     private func saveRemoteProviders() {
         if let data = try? JSONEncoder().encode(remoteProviders) {
-            UserDefaults.standard.set(data, forKey: Self.remoteProvidersKey)
+            defaults.set(data, forKey: Self.remoteProvidersKey)
         }
     }
 }
