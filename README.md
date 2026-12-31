@@ -89,15 +89,23 @@ The following engines implement `TranscriptionEngine`.
 | **Nemotron Streaming** | FluidAudio | Live English transcription | 590 MB |
 | **GigaAM-v4 RNN-T** | ONNX Runtime | Russian and English, automatic | 254 MB |
 | **GigaAM Multilingual v2** | ONNX Runtime | 21 languages, automatic | 804 MB |
-| **tinyasr** | TinyASRSwift | Russian, English or Ukrainian, manual selection | 35 MB |
+| **tinyasr** | TinyASRSwift | 75 languages with dialect and script options | 30–40 MB per pack |
 
 `ModelManager` handles engine selection, model downloads, and routing transcription requests to the active engine. Models are stored in `~/Library/Application Support/`.
 
 ### GigaAM and tinyasr
 
-Select a model in **Speech Models** and click **Download**. All three models
-return text when you finish speaking. For tinyasr, pick the language beside
-the active model before dictating. The default language is Russian.
+All three models return text when you finish speaking. In **Speech Models** or
+the setup assistant, select a GigaAM model and click **Download**, or select
+**tinyasr** and open the language picker. Search by name or code. Choosing a
+language downloads its pack and, on first use, the shared Silero voice detector
+(about 2 MB). Russian is the initial tinyasr language. Launching FoxSay or
+opening the picker does not start a download.
+
+The 38 tinyasr packs cover 94 options including dialects and writing systems.
+German and French share one pack, for example. Switching between them works
+offline after the first download. FoxSay remembers your language and reuses
+compatible packs, including the original English, Russian and Ukrainian pack.
 
 The [GigaAM](https://github.com/salute-developers/GigaAM) engines use third-party
 INT8 exports of the formatted RNN-T models from
@@ -105,10 +113,10 @@ INT8 exports of the formatted RNN-T models from
 [DonYin](https://huggingface.co/DonYin/gigaam-multilingual-v2-onnx).
 Accelerate computes the log-mel features and ONNX Runtime runs on the CPU.
 Clips over 20 seconds split at low-energy points. [tinyasr](https://github.com/dkaraush/tinyasr)
-uses the native INT4 [en-ru-uk pack and Silero VAD](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models).
+uses the native INT4 [language packs and Silero VAD](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models).
 
-`LocalSpeechModel.swift` pins the download revisions and SHA-256 digests of
-the installed files. The cache is `~/Library/Application Support/FoxSay/Models/<model-id>`.
+`LocalSpeechModel.swift` and `TinyASRLanguage.swift` pin the download revisions
+and SHA-256 digests. The cache is `~/Library/Application Support/FoxSay/Models/<model-id>`.
 Cancelling keeps verified files. A retry restarts the interrupted file. These
 engines run offline without a Python environment. Any remote AI post-processing
 configured separately in FoxSay still applies to the transcript.
@@ -275,6 +283,7 @@ FoxSayPackage/                   # Swift package with all feature code
       WhisperKitEngine.swift     # WhisperKit / Whisper
       LocalSpeechEngine.swift    # GigaAM and tinyasr sessions
       LocalSpeechModel.swift     # Pinned assets and installation
+      TinyASRLanguage.swift      # Language codes and shared tinyasr packs
       GigaAMRecognizer.swift     # Log-mel features and RNN-T decoding
       EngineManager.swift        # Model selection and routing
     Processing/

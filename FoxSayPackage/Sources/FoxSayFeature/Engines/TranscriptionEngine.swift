@@ -96,6 +96,7 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
 
     case gigaAMv4 = "gigaam-v4-rnnt"
     case gigaAMMultilingualV2 = "gigaam-multilingual-v2-rnnt"
+    // Preserve the saved selection and shared cache of the original three-language build.
     case tinyASR = "tinyasr-en-ru-uk"
 
     // Legacy alias
@@ -162,7 +163,7 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .gigaAMMultilingualV2:
             return "Automatic language detection across 21 languages (804 MB)"
         case .tinyASR:
-            return "Russian, English or Ukrainian (35 MB)"
+            return "Choose a language to download its pack (30–40 MB)."
         }
     }
 

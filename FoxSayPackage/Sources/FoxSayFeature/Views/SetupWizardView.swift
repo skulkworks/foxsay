@@ -27,8 +27,6 @@ public struct SetupWizardView: View {
     }
 
     @State private var currentStep: SetupStep = .welcome
-    @State private var isDownloading = false
-    @State private var downloadError: String?
     @State private var refreshTrigger = false  // Used to force view refresh
 
     public init() {}
@@ -65,6 +63,7 @@ public struct SetupWizardView: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .disabled(isNextDisabled)
                 }
 
                 Spacer()
@@ -249,7 +248,6 @@ public struct SetupWizardView: View {
                 Menu {
                     ForEach(ModelRegistry.allModels) { info in
                         Button {
-                            downloadError = nil
                             Task { await engineManager.selectModel(info.type) }
                         } label: {
                             if info.type == engineManager.currentModelType {
@@ -264,7 +262,7 @@ public struct SetupWizardView: View {
                 }
                 .buttonStyle(.plain)
                 .frame(width: 260)
-                .disabled(isDownloading)
+                .disabled(engineManager.isDownloading)
 
                 if engineManager.currentModelType == .tinyASR {
                     TinyASRLanguagePicker()
@@ -276,7 +274,7 @@ public struct SetupWizardView: View {
                     .multilineTextAlignment(.center)
                     .frame(height: 32)
 
-                if isDownloading {
+                if engineManager.isDownloading {
                     ProgressView(value: engineManager.downloadProgress)
                         .progressViewStyle(.linear)
                         .frame(width: 200)
@@ -304,7 +302,7 @@ public struct SetupWizardView: View {
                 } else if engineManager.isModelLoaded {
                     Label("Ready", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(Color.statusOK)
-                } else if let error = downloadError ?? engineManager.downloadError {
+                } else if let error = engineManager.downloadError {
                     Text(error)
                         .font(.caption)
                         .foregroundStyle(Color.statusError)
@@ -373,10 +371,7 @@ public struct SetupWizardView: View {
     }
 
     private var isNextDisabled: Bool {
-        if currentStep == .modelDownload && isDownloading {
-            return true
-        }
-        return false
+        currentStep == .modelDownload && (engineManager.isDownloading || engineManager.isPreloading)
     }
 
     private func handleNextAction() {
@@ -421,29 +416,15 @@ public struct SetupWizardView: View {
     }
 
     private func startDownload() {
-        isDownloading = true
-        downloadError = nil
-
         Task {
             do {
                 try await engineManager.downloadCurrentModel()
-                await MainActor.run {
-                    isDownloading = false
-                    if engineManager.downloadError == nil {
-                        currentStep = .complete
-                    }
-                }
-            } catch is CancellationError {
-                // Stopped on purpose. Stay on this step with the Download button
-                // back, rather than advancing as though the model were ready.
-                await MainActor.run {
-                    isDownloading = false
+                if engineManager.downloadError == nil {
+                    currentStep = .complete
                 }
             } catch {
-                await MainActor.run {
-                    isDownloading = false
-                    downloadError = error.localizedDescription
-                }
+                // Stay on the model step. The manager publishes any download
+                // error and lets the user retry or choose another language.
             }
         }
     }

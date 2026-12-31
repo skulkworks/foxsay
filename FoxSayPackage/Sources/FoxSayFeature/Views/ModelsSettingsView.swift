@@ -101,7 +101,15 @@ public struct ModelsSettingsView: View {
 
             Spacer()
             if modelInfo.type == .tinyASR {
-                TinyASRLanguagePicker()
+                if modelManager.isDownloading {
+                    ProgressView(value: modelManager.downloadProgress)
+                        .progressViewStyle(.linear)
+                        .frame(maxWidth: 80)
+                    Button("Cancel") { modelManager.cancelDownload() }
+                        .controlSize(.small)
+                } else {
+                    TinyASRLanguagePicker()
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,17 +150,101 @@ public struct ModelsSettingsView: View {
     }
 }
 
+/// Shared by setup and settings. Opening the list never starts a download.
 struct TinyASRLanguagePicker: View {
-    @AppStorage(TinyASRLanguage.defaultsKey) private var language = TinyASRLanguage.russian
+    @ObservedObject private var manager = ModelManager.shared
+    @State private var showingLanguages = false
+    @State private var search = ""
+    @FocusState private var searching: Bool
 
     var body: some View {
-        Picker("Language", selection: $language) {
-            ForEach(TinyASRLanguage.allCases, id: \.self) { language in
-                Text(language.title).tag(language)
+        Button {
+            search = ""
+            showingLanguages = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "globe")
+                Text(manager.tinyASRLanguage.title).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2)
             }
         }
-        .fixedSize()
+        .buttonStyle(.bordered)
         .controlSize(.small)
+        .disabled(manager.isDownloading || manager.isPreloading)
+        .help("Choose a dictation language and download its pack if needed")
+        .accessibilityLabel("Dictation language")
+        .accessibilityValue(manager.tinyASRLanguage.title)
+        .popover(isPresented: $showingLanguages) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Dictation language").font(.headline)
+                TextField("Search by language or code", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($searching)
+                let matches = TinyASRLanguage.search(search)
+                if matches.isEmpty {
+                    ContentUnavailableView.search(text: search)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(matches) { language in
+                                row(language)
+                            }
+                        }
+                    }
+                    .id(search)
+                }
+                Text("Choose a language to download its pack. All packs share one speech detector.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(width: 350, height: 390)
+            .onAppear { searching = true }
+        }
+    }
+
+    private func row(_ language: TinyASRLanguage) -> some View {
+        let directory = ModelManager.modelsDirectory.appending(component: ModelType.tinyASR.rawValue)
+        let pack = language.pack(in: directory)
+        let bytes = LocalSpeechModel.tinyASR.files(for: pack)
+            .filter { !$0.hasExpectedSize(in: directory) }.reduce(Int64(0)) { $0 + $1.downloadSize }
+        let selected = manager.tinyASRLanguage == language
+
+        return Button {
+            showingLanguages = false
+            Task { await manager.selectTinyASRLanguage(language) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(Color.accentColor)
+                    .opacity(selected ? 1 : 0)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(language.title).lineLimit(1)
+                    Text("\(language.nativeName) · \(language.id)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if bytes > 0 {
+                    Label(bytes.formatted(.byteCount(style: .file)), systemImage: "arrow.down.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.statusOK)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(6)
+            .background(selected ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(bytes == 0 ? "Downloaded" : "")
+        .help(pack.name)
     }
 }
 
@@ -229,7 +321,11 @@ struct ModelCardView: View {
 
                     Spacer()
 
-                    metricValue(modelInfo.formattedSize, label: "Size")
+                    if modelInfo.type == .tinyASR {
+                        metricValue("30–40 MB", label: "Per pack")
+                    } else {
+                        metricValue(modelInfo.formattedSize, label: "Size")
+                    }
                     metricValue(modelInfo.languageSupport.rawValue, label: "Languages")
                 }
             }
@@ -323,6 +419,9 @@ struct ModelCardView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        } else if isCurrentModel && modelInfo.type == .tinyASR && modelManager.downloadError == nil {
+            // The active model header can be offscreen when selecting this card.
+            TinyASRLanguagePicker()
         } else if isCurrentModel && modelManager.isModelLoaded {
             Label("Ready", systemImage: "checkmark.circle.fill")
                 .font(.caption)

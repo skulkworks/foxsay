@@ -6,7 +6,7 @@ import zlib
 enum LocalSpeechModel: String, CaseIterable, Sendable {
     case v4 = "v4_rnnt"
     case multilingual = "multilingual_v2_rnnt"
-    case tinyASR = "en-ru-uk"
+    case tinyASR = "tinyasr"
 
     var type: ModelType {
         switch self {
@@ -29,7 +29,11 @@ enum LocalSpeechModel: String, CaseIterable, Sendable {
         return URL(string: "https://huggingface.co/")!.appending(path: path)
     }
 
-    var files: [SpeechModelFile] {
+    static let vad = SpeechModelFile(name: "silero_vad.onnx", bytes: 2_204_103,
+        sha256: "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+        gzipBytes: 1_936_861)
+
+    func files(for pack: TinyASRPack = .original) -> [SpeechModelFile] {
         switch self {
         case .v4:
             [
@@ -50,20 +54,14 @@ enum LocalSpeechModel: String, CaseIterable, Sendable {
                     sha256: "0d6873073f5ba056dcd2ecd57654f27ff84c2474c7b399b6d39a9dfecdf533f1"),
             ]
         case .tinyASR:
-            [
-                SpeechModelFile(name: "en-ru-uk.tzf", bytes: 38_257_705,
-                    sha256: "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
-                    gzipBytes: 33_400_935),
-                SpeechModelFile(name: "silero_vad.onnx", bytes: 2_204_103,
-                    sha256: "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
-                    gzipBytes: 1_936_861),
-            ]
+            [pack.file, Self.vad]
         }
     }
 
-    var downloadSize: Int64 { files.reduce(0) { $0 + $1.downloadSize } }
+    var downloadSize: Int64 { files().reduce(0) { $0 + $1.downloadSize } }
 
-    func download(to directory: URL, progress: ModelDownloadProgress) async throws {
+    func download(_ files: [SpeechModelFile], to directory: URL, progress: ModelDownloadProgress) async throws {
+        let downloadSize = files.reduce(Int64(0)) { $0 + $1.downloadSize }
         progress.reset()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let session = URLSession(configuration: .ephemeral)
@@ -140,7 +138,7 @@ struct SpeechModelFile: Sendable {
         let manager = FileManager.default
         defer { try? manager.removeItem(at: staged) }
         if gzipBytes != nil {
-            try decompress(temporary, to: staged)
+            try Self.decompress(temporary, to: staged, expectedBytes: bytes)
         } else {
             try manager.moveItem(at: temporary, to: staged)
         }
@@ -153,7 +151,7 @@ struct SpeechModelFile: Sendable {
         }
     }
 
-    private func decompress(_ source: URL, to destination: URL) throws {
+    static func decompress(_ source: URL, to destination: URL, expectedBytes: Int64) throws {
         guard let input = gzopen(source.path, "rb") else { throw CocoaError(.fileReadCorruptFile) }
         defer { gzclose(input) }
         try Data().write(to: destination)
@@ -165,11 +163,11 @@ struct SpeechModelFile: Sendable {
             try Task.checkCancellation()
             let count = buffer.withUnsafeMutableBytes { gzread(input, $0.baseAddress, UInt32($0.count)) }
             guard count > 0 else {
-                guard count == 0, written == bytes else { throw CocoaError(.fileReadCorruptFile) }
+                guard count == 0, written == expectedBytes else { throw CocoaError(.fileReadCorruptFile) }
                 return
             }
             written += Int64(count)
-            guard written <= bytes else { throw CocoaError(.fileReadCorruptFile) }
+            guard written <= expectedBytes else { throw CocoaError(.fileReadCorruptFile) }
             try output.write(contentsOf: buffer.prefix(Int(count)))
         }
     }

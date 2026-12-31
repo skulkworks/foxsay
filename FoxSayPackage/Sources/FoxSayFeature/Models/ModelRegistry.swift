@@ -19,7 +19,7 @@ public struct TranscriptionModelInfo: Identifiable, Sendable {
         case japanese = "Japanese"
         case russianEnglish = "RU, EN"
         case gigaAMMultilingual = "21 Languages"
-        case russianEnglishUkrainian = "RU, EN, UK"
+        case tinyASR = "75 Languages"
     }
 
     public enum ModelBadge: String, CaseIterable, Sendable {
@@ -103,11 +103,11 @@ public struct ModelRegistry {
             type: .tinyASR,
             displayName: ModelType.tinyASR.displayName,
             version: "INT4",
-            description: "Compact model for Russian, English and Ukrainian. Choose your dictation language above.",
+            description: "Choose a language to download its pack. Languages in the same pack share a single download.",
             accuracyRating: 4,
             speedRating: 5,
             sizeBytes: LocalSpeechModel.tinyASR.downloadSize,
-            languageSupport: .russianEnglishUkrainian,
+            languageSupport: .tinyASR,
             badges: [.compact, .multilingual]
         ),
 

@@ -6,6 +6,7 @@ public class ModelManager: ObservableObject {
     public static let shared = ModelManager()
 
     @Published public private(set) var currentModelType: ModelType
+    @Published private(set) var tinyASRLanguage = TinyASRLanguage.saved()
     @Published public private(set) var isDownloading = false
     @Published public private(set) var downloadProgress: Double = 0
     @Published public private(set) var downloadError: String?
@@ -43,7 +44,7 @@ public class ModelManager: ObservableObject {
         models[.nemotronStreaming] = NemotronStreamingEngine()
 
         for model in LocalSpeechModel.allCases {
-            models[model.type] = LocalSpeechEngine(model)
+            models[model.type] = LocalSpeechEngine(model, language: tinyASRLanguage)
         }
 
         // Check initial model state and preload if ready
@@ -85,6 +86,30 @@ public class ModelManager: ObservableObject {
         isModelReady = false
         isModelLoaded = false
         await prepareSelection(unloading: previous)
+    }
+
+    /// Only an explicit language choice starts a download. Restoring settings
+    /// at launch and selecting the tinyasr card must leave the network idle.
+    func selectTinyASRLanguage(_ language: TinyASRLanguage) async {
+        guard currentModelType == .tinyASR, !isDownloading, !isPreloading,
+              let previous = currentModel as? LocalSpeechEngine else { return }
+        tinyASRLanguage = language
+        UserDefaults.standard.set(language.id, forKey: TinyASRLanguage.defaultsKey)
+        downloadError = nil
+
+        if isModelLoaded, previous.pack?.codes.contains(language.id) == true {
+            await previous.useLanguage(language)
+            return
+        }
+
+        models[.tinyASR] = LocalSpeechEngine(.tinyASR, language: language)
+        isModelReady = false
+        isModelLoaded = false
+        await prepareSelection(unloading: previous)
+        guard currentModelType == .tinyASR, tinyASRLanguage == language, !isModelReady else { return }
+        // The shared download path publishes errors, cancellation and progress
+        // to both the setup assistant and the Speech Models pane.
+        try? await downloadCurrentModel()
     }
 
     /// File checks can take a moment on large models. Keep the download
