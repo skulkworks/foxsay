@@ -488,7 +488,7 @@ struct RemoteProviderEditSheet: View {
                         .buttonStyle(.borderless)
 
                         if !modelName.isEmpty && !availableModels.contains(modelName) {
-                            Text("This ID isn’t in the provider’s list. You can keep it or choose a listed model.")
+                            Text("This ID isn’t listed for text chat. You can keep it or choose a listed model.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

@@ -126,7 +126,7 @@ struct RemoteEndpoint: Equatable, Sendable {
         case .openAI, .anthropic, .compatible:
             let page = try decoder.decode(ModelPage.self, from: data)
             let ids = page.data.map(\.id)
-            let models = api == .openAI ? ids.filter(Self.isOpenAIChatCandidate) : ids
+            let models = api == .openAI ? ids.filter(Self.isOpenAITextChatModel) : ids
             let cursor = page.has_more == true
                 ? URLQueryItem(name: api == .anthropic ? "after_id" : "after", value: page.last_id)
                 : nil
@@ -134,24 +134,27 @@ struct RemoteEndpoint: Equatable, Sendable {
         }
     }
 
-    // OpenAI's list has no endpoint or modality metadata. Exclude known non-chat tasks
-    // without requiring a particular model version or a "chat" suffix.
-    private static let nonChatTasks: Set<Substring> = [
-        "embedding", "moderation", "whisper", "transcribe", "tts", "realtime",
-        "image", "dall", "sora", "davinci", "babbage", "instruct", "codex"
+    // FoxSay sends plain text to /chat/completions. Some variants require a different
+    // endpoint, specialize in audio, or always search the web before responding.
+    private static let specializedVariants: Set<Substring> = [
+        "audio", "codex", "computer", "cyber", "embedding", "healthcare", "image",
+        "instruct", "live", "moderation", "pro", "realtime", "research", "search",
+        "transcribe", "translate", "tts", "video", "voice"
     ]
 
-    private static func isOpenAIChatCandidate(_ id: String) -> Bool {
+    private static func isOpenAITextChatModel(_ id: String) -> Bool {
         // Only inspect the base model of a fine-tune, never its user-defined suffix.
-        let parts = id.lowercased().split(separator: ":")
+        let normalized = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parts = normalized.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
         let base = parts.first == "ft" ? parts.dropFirst().first : parts.first
         guard let base else { return false }
-        // These variants require the Responses API.
-        if base.hasPrefix("computer-use-") || base.contains("-deep-research") ||
-            base.contains(/^(gpt-\d+(\.\d+)?|o\d+)-pro(-|$)/) {
-            return false
-        }
-        return nonChatTasks.isDisjoint(with: base.split(separator: "-"))
+
+        // OpenAI's /models omits endpoint capabilities. Recognize general-purpose
+        // families across versions, named variants and dated snapshots. Apply this
+        // fallback only to api.openai.com so local and gateway IDs stay intact.
+        if base == "chat-latest" { return true }
+        guard base.contains(/^(?:(?:chat)?gpt-\d+(?:\.\d+)?o?|o\d+)(?:-|$)/) else { return false }
+        return specializedVariants.isDisjoint(with: base.split(separator: "-"))
     }
 }
 

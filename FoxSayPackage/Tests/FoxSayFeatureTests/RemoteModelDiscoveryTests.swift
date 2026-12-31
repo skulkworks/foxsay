@@ -10,7 +10,7 @@ private func response(_ request: URLRequest, _ json: String, status: Int = 200) 
 
 @Suite("Remote text model discovery")
 struct RemoteModelDiscoveryTests {
-    @Test("OpenAI includes new model families and follows the original page cursor")
+    @Test("OpenAI includes new model versions and follows the original page cursor")
     func openAI() async throws {
         let provider = RemoteProvider(name: "Renamed", baseURL: "https://api.openai.com/v1/", apiKey: " key\n")
         let service = RemoteLLMService(provider: provider) { request in
@@ -27,7 +27,7 @@ struct RemoteModelDiscoveryTests {
             }
             #expect(request.url?.query == "after=text-embedding-3-small")
             return try response(request, """
-            {"data":[{"id":"gpt-5.4"},{"id":"future-family-pro"},{"id":" gpt-5.4-mini "},{"id":" "},
+            {"data":[{"id":"gpt-5.4"},{"id":"gpt-99.8-future"},{"id":" gpt-5.4-mini "},{"id":" "},
                      {"id":"ft:gpt-4.1:team:tts:id"},{"id":"omni-moderation-latest"},{"id":"whisper-1"},
                      {"id":"gpt-4o-realtime-preview"},{"id":"gpt-3.5-turbo-instruct"},{"id":"dall-e-3"},
                      {"id":"gpt-5.4-pro"},{"id":"gpt-4o-mini-tts"},{"id":"sora-2"}],"has_more":false}
@@ -35,8 +35,43 @@ struct RemoteModelDiscoveryTests {
         }
         let models = try await service.testConnection().get()
         #expect(models == [
-            "ft:gpt-4.1:team:tts:id", "future-family-pro", "gpt-5.3-chat-latest", "gpt-5.4", "gpt-5.4-mini", "o3"
+            "ft:gpt-4.1:team:tts:id", "gpt-5.3-chat-latest", "gpt-5.4", "gpt-5.4-mini", "gpt-99.8-future", "o3"
         ])
+    }
+
+    @Test("OpenAI lists general text chat aliases, snapshots and fine-tunes without probing generation")
+    func openAITextChat() async throws {
+        let provider = RemoteProvider(name: "OpenAI", baseURL: "https://api.openai.com/v1", apiKey: "key")
+        let accepted = [
+            "chat-latest", "chatgpt-4o-latest", "gpt-4o-mini-2024-07-18", "gpt-5.4-nano",
+            "gpt-6.3-astra", "gpt-6.2-sol", "o4-mini", "ft:gpt-4.1-mini:team:live-search:id"
+        ]
+        let excluded = [
+            "gpt-live-1.2", "gpt-audio-mini", "gpt-4o-audio-preview", "gpt-4o-mini-search-preview",
+            "gpt-5-search-api-2025-10-14", "gpt-6.3-astra-healthcare", "gpt-5.4-pro-2026-03-05",
+            "gpt-5.3-codex", "o4-mini-deep-research", "o3-pro", "gpt-4o-realtime-preview",
+            "ft:gpt-4o-mini-tts:team:chat:id", "ft::team:gpt-5.4:id", "future-family-pro"
+        ]
+        let data = try JSONEncoder().encode(["data": (accepted + excluded).map { ["id": $0] }])
+        let service = RemoteLLMService(provider: provider) { request in
+            #expect(request.httpMethod == "GET")
+            #expect(request.url?.absoluteString == "https://api.openai.com/v1/models")
+            return try response(request, String(decoding: data, as: UTF8.self))
+        }
+        let models = try await service.testConnection().get()
+        #expect(models == accepted.sorted())
+    }
+
+    @Test("A catalog of specialized OpenAI models reports no text chat models")
+    func specializedOnly() async {
+        let provider = RemoteProvider(name: "OpenAI", baseURL: "https://api.openai.com/v1", apiKey: "key")
+        let service = RemoteLLMService(provider: provider) { request in
+            try response(request, #"{"data":[{"id":"gpt-live-1.2"},{"id":"gpt-6.1-terra-healthcare"}]}"#)
+        }
+        guard case .failure(.noTextModels) = await service.testConnection() else {
+            Issue.record("Expected an empty text model list")
+            return
+        }
     }
 
     @Test("Gemini uses the native catalog but sends the manual ID to the OpenAI chat endpoint")
