@@ -1,5 +1,5 @@
 {
-  "originHash" : "4264c3c595f387f1fda23f4e3e5898fad6d6a81e315e2503ab14ebfec2ab9ca7",
+  "originHash" : "0c008d362bd8ca832450b11a89e07cae04e00ea897d99ade7e98b0f7c93251ee",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -35,6 +35,15 @@
       "state" : {
         "revision" : "bd4b7434e6bdb588c7ef55706ff8904cb7fd4c57",
         "version" : "3.31.4"
+      }
+    },
+    {
+      "identity" : "onnxruntime-swift-package-manager",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/w20labs/onnxruntime-swift-package-manager.git",
+      "state" : {
+        "revision" : "9366a7c8120c9db8d03c645d0737a28cc138d466",
+        "version" : "1.24.2"
       }
     },
     {
@@ -152,6 +161,15 @@
       "state" : {
         "revision" : "150169bfba0889c229a2ce7494cf8949f18e6906",
         "version" : "1.1.9"
+      }
+    },
+    {
+      "identity" : "tinyasrswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/cayde-6/TinyASRSwift.git",
+      "state" : {
+        "revision" : "706a0c8591e524e80a542babc6b07658ccfcd8cb",
+        "version" : "0.3.0"
       }
     },
     {

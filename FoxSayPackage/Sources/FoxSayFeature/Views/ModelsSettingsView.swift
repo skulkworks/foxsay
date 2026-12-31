@@ -18,7 +18,7 @@ public struct ModelsSettingsView: View {
         case .english:
             return ModelRegistry.allModels.filter { $0.languageSupport == .englishOnly }
         case .multilingual:
-            return ModelRegistry.allModels.filter { $0.languageSupport == .multilingual }
+            return ModelRegistry.filter(languageSupport: .multilingual)
         }
     }
 
@@ -33,6 +33,12 @@ public struct ModelsSettingsView: View {
                 // Active model indicator
                 if let modelInfo = ModelRegistry.info(for: modelManager.currentModelType) {
                     activeModelIndicator(modelInfo)
+                    if let error = modelManager.downloadError {
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(Color.statusError)
+                            .textSelection(.enabled)
+                    }
                 }
 
                 // Filters
@@ -52,6 +58,7 @@ public struct ModelsSettingsView: View {
                 VStack(spacing: 10) {
                     ForEach(filteredModels) { modelInfo in
                         ModelCardView(modelInfo: modelInfo)
+                            .disabled(modelManager.isDownloading && modelManager.currentModelType != modelInfo.type)
                     }
                 }
 
@@ -79,7 +86,9 @@ public struct ModelsSettingsView: View {
                     Text(modelInfo.displayName)
                         .font(.headline)
 
-                    if modelManager.isPreloading {
+                    if modelManager.isDownloading {
+                        StatusCaption(text: "Downloading", color: .accentColor)
+                    } else if modelManager.isPreloading {
                         ProgressView()
                             .controlSize(.small)
                     } else if modelManager.isModelLoaded {
@@ -91,6 +100,9 @@ public struct ModelsSettingsView: View {
             }
 
             Spacer()
+            if modelInfo.type == .tinyASR {
+                TinyASRLanguagePicker()
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
@@ -127,6 +139,20 @@ public struct ModelsSettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
+    }
+}
+
+struct TinyASRLanguagePicker: View {
+    @AppStorage(TinyASRLanguage.defaultsKey) private var language = TinyASRLanguage.russian
+
+    var body: some View {
+        Picker("Language", selection: $language) {
+            ForEach(TinyASRLanguage.allCases, id: \.self) { language in
+                Text(language.title).tag(language)
+            }
+        }
+        .fixedSize()
+        .controlSize(.small)
     }
 }
 
@@ -228,6 +254,12 @@ struct ModelCardView: View {
             return "character.bubble"
         case .nemotronStreaming:
             return "text.cursor"
+        case .gigaAMv4:
+            return "waveform.badge.mic"
+        case .gigaAMMultilingualV2:
+            return "globe"
+        case .tinyASR:
+            return "cpu"
         }
     }
 
@@ -270,11 +302,7 @@ struct ModelCardView: View {
                     }
                 }
 
-                // No room for a labelled button in this column, so the familiar
-                // stop glyph. What is already fetched survives and the next
-                // attempt resumes from it. The tappable area is padded well past
-                // the glyph — at 14pt it is otherwise a target you can miss by
-                // a few pixels and hit the card behind it instead.
+                // Pad the stop glyph so a near miss doesn't select the card.
                 Button {
                     modelManager.cancelDownload()
                 } label: {
@@ -300,6 +328,11 @@ struct ModelCardView: View {
                 .font(.caption)
                 .foregroundStyle(Color.statusOK)
                 .labelStyle(.titleAndIcon)
+        } else if isCurrentModel && modelManager.isModelReady && modelManager.downloadError != nil {
+            Button("Retry") {
+                Task { await modelManager.preloadCurrentModel() }
+            }
+            .controlSize(.small)
         } else if isCurrentModel && modelManager.isModelReady {
             Label("Downloaded", systemImage: "checkmark.circle")
                 .font(.caption)

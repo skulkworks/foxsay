@@ -236,79 +236,39 @@ public struct SetupWizardView: View {
         VStack(spacing: 18) {
             stepGlyph("arrow.down.circle")
 
-            Text("Download Speech Model")
+            Text("Choose a Speech Model")
                 .font(.title2)
                 .fontWeight(.semibold)
 
-            Text("FoxSay transcribes locally. Choose a model and download it.")
+            Text("Choose a model for on-device dictation.")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
             VStack(spacing: 10) {
-                // Model picker
                 Menu {
-                    Button {
-                        Task { await engineManager.selectModel(.parakeetV2) }
-                    } label: {
-                        HStack {
-                            Text("Parakeet V2 (English)")
-                            if engineManager.currentModelType == .parakeetV2 {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    Button {
-                        Task { await engineManager.selectModel(.parakeetV3) }
-                    } label: {
-                        HStack {
-                            Text("Parakeet V3 (Multilingual)")
-                            if engineManager.currentModelType == .parakeetV3 {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    Divider()
-                    Button {
-                        Task { await engineManager.selectModel(.whisperBase) }
-                    } label: {
-                        HStack {
-                            Text("Whisper Base")
-                            if engineManager.currentModelType == .whisperBase {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    Button {
-                        Task { await engineManager.selectModel(.whisperSmall) }
-                    } label: {
-                        HStack {
-                            Text("Whisper Small")
-                            if engineManager.currentModelType == .whisperSmall {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    Button {
-                        Task { await engineManager.selectModel(.whisperLargeTurbo) }
-                    } label: {
-                        HStack {
-                            Text("Whisper Large Turbo")
-                            if engineManager.currentModelType == .whisperLargeTurbo {
-                                Spacer()
-                                Image(systemName: "checkmark")
+                    ForEach(ModelRegistry.allModels) { info in
+                        Button {
+                            downloadError = nil
+                            Task { await engineManager.selectModel(info.type) }
+                        } label: {
+                            if info.type == engineManager.currentModelType {
+                                Label(pickerLabel(info.type), systemImage: "checkmark")
+                            } else {
+                                Text(pickerLabel(info.type))
                             }
                         }
                     }
                 } label: {
-                    StyledMenuLabel(modelPickerLabel)
+                    StyledMenuLabel(pickerLabel(engineManager.currentModelType))
                 }
                 .buttonStyle(.plain)
-                .frame(width: 240)
+                .frame(width: 260)
+                .disabled(isDownloading)
+
+                if engineManager.currentModelType == .tinyASR {
+                    TinyASRLanguagePicker()
+                }
 
                 Text(engineManager.currentModelType.description)
                     .font(.caption)
@@ -338,7 +298,13 @@ public struct SetupWizardView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                } else if let error = downloadError {
+                } else if engineManager.isPreloading {
+                    ProgressView("Loading…")
+                        .controlSize(.small)
+                } else if engineManager.isModelLoaded {
+                    Label("Ready", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Color.statusOK)
+                } else if let error = downloadError ?? engineManager.downloadError {
                     Text(error)
                         .font(.caption)
                         .foregroundStyle(Color.statusError)
@@ -400,7 +366,7 @@ public struct SetupWizardView: View {
         case .accessibility:
             return HotkeyManager.checkAccessibilityPermission() ? "Continue" : "Skip"
         case .modelDownload:
-            return "Skip"
+            return engineManager.isModelReady ? "Continue" : "Skip"
         case .complete:
             return "Get Started"
         }
@@ -443,17 +409,14 @@ public struct SetupWizardView: View {
         }
     }
 
-    private var modelPickerLabel: String {
-        switch engineManager.currentModelType {
+    private func pickerLabel(_ type: ModelType) -> String {
+        switch type {
         case .parakeetV2: return "Parakeet V2 (English)"
         case .parakeetV3: return "Parakeet V3 (Multilingual)"
         case .parakeetTdtCtc110m: return "Parakeet 110M (English)"
         case .parakeetJa: return "Parakeet (Japanese)"
-        case .whisperBase, .whisperKit: return "Whisper Base"
-        case .whisperSmall: return "Whisper Small"
-        case .whisperLargeTurbo: return "Whisper Large Turbo"
-        case .whisperTiny: return "Whisper Tiny"
         case .nemotronStreaming: return "Nemotron Streaming (Live)"
+        default: return type.displayName
         }
     }
 
@@ -466,8 +429,9 @@ public struct SetupWizardView: View {
                 try await engineManager.downloadCurrentModel()
                 await MainActor.run {
                     isDownloading = false
-                    // Auto-advance to complete step
-                    currentStep = .complete
+                    if engineManager.downloadError == nil {
+                        currentStep = .complete
+                    }
                 }
             } catch is CancellationError {
                 // Stopped on purpose. Stay on this step with the Download button

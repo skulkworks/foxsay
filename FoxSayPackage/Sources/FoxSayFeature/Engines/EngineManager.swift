@@ -42,6 +42,10 @@ public class ModelManager: ObservableObject {
         // Streaming
         models[.nemotronStreaming] = NemotronStreamingEngine()
 
+        for model in LocalSpeechModel.allCases {
+            models[model.type] = LocalSpeechEngine(model)
+        }
+
         // Check initial model state and preload if ready
         Task {
             // Before deciding what is downloaded, let each model claim anything an
@@ -51,11 +55,10 @@ public class ModelManager: ObservableObject {
                 await model.adoptLegacyDownload()
             }
 
-            await refreshModelReadyState()
-            await refreshReclaimableStorage()
-            if isModelReady {
-                await preloadCurrentModel()
+            if !isPreloading && !isModelLoaded && !isDownloading {
+                await prepareSelection()
             }
+            await refreshReclaimableStorage()
         }
     }
 
@@ -74,13 +77,28 @@ public class ModelManager: ObservableObject {
 
     /// Select a different model
     public func selectModel(_ type: ModelType) async {
+        guard !isDownloading, type != currentModelType || (!isPreloading && !isModelLoaded) else { return }
+        let previous = currentModel as? LocalSpeechEngine
         currentModelType = type
         UserDefaults.standard.set(type.rawValue, forKey: "selectedModel")
-        isModelLoaded = false  // Reset - new model needs preloading
+        downloadError = nil
+        isModelReady = false
+        isModelLoaded = false
+        await prepareSelection(unloading: previous)
+    }
+
+    /// File checks can take a moment on large models. Keep the download
+    /// button hidden until we've established that files are missing.
+    private func prepareSelection(unloading previous: LocalSpeechEngine? = nil) async {
+        let type = currentModelType
+        isPreloading = true
+        // Avoid keeping multiple large ONNX sessions resident after switching.
+        await previous?.unload()
+        guard currentModelType == type else { return }
         await refreshModelReadyState()
-        if isModelReady {
-            await preloadCurrentModel()
-        }
+        guard currentModelType == type else { return }
+        isPreloading = false
+        if isModelReady { await preloadCurrentModel() }
     }
 
     // MARK: - Backward Compatibility
@@ -106,25 +124,33 @@ public class ModelManager: ObservableObject {
             isModelLoaded = false
             return
         }
-        isModelReady = await model.isModelDownloaded
+        let type = currentModelType
+        let ready = await model.isModelDownloaded
+        guard currentModelType == type else { return }
+        isModelReady = ready
+        if !ready { isModelLoaded = false }
     }
 
     /// Preload the current model into memory
     public func preloadCurrentModel() async {
         guard let model = currentModel else { return }
         guard isModelReady else { return }
-        guard !isModelLoaded else { return }  // Already preloaded
+        guard !isModelLoaded, !isPreloading else { return }
 
+        let type = currentModelType
+        downloadError = nil
         isPreloading = true
         print("FoxSay: Starting model preload...")
 
         do {
             try await model.preload()
+            guard currentModelType == type else { return }
             isModelLoaded = true
             print("FoxSay: Model preload complete")
         } catch {
+            guard currentModelType == type else { return }
             print("FoxSay: Model preload failed: \(error)")
-            // Non-fatal - will load on first use
+            if model is LocalSpeechEngine { downloadError = error.localizedDescription }
         }
 
         isPreloading = false
@@ -137,6 +163,7 @@ public class ModelManager: ObservableObject {
 
     /// Download the model for the current selection
     public func downloadCurrentModel() async throws {
+        guard !isDownloading, !isPreloading else { throw CancellationError() }
         guard let model = currentModel else {
             throw TranscriptionError.engineNotAvailable
         }
@@ -168,14 +195,13 @@ public class ModelManager: ObservableObject {
             try await download.value
 
             downloadProgress = 1.0
-            isDownloading = false
             await refreshModelReadyState()
+            isDownloading = false
 
             // Preload the model after download
             await preloadCurrentModel()
         } catch is CancellationError {
-            // The user stopped it. Nothing to report as an error, and the bytes
-            // already fetched stay on disk for the next attempt to resume from.
+            // The user stopped it. Nothing to report as an error.
             // Still rethrown, so a caller doesn't mistake a stopped download for
             // a finished one and move on to whatever comes after it.
             isDownloading = false
@@ -190,10 +216,7 @@ public class ModelManager: ObservableObject {
     }
 
     /// Stop a running download.
-    ///
-    /// What has already been fetched is kept: both download stacks write to a
-    /// partial file beside the destination and resume from it, so downloading
-    /// again picks up roughly where this left off rather than starting over.
+    /// Completed, verified files can be reused on the next attempt.
     public func cancelDownload() {
         downloadTask?.cancel()
     }

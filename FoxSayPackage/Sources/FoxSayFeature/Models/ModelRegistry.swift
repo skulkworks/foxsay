@@ -17,6 +17,9 @@ public struct TranscriptionModelInfo: Identifiable, Sendable {
         case englishOnly = "English"
         case multilingual = "25 Languages"
         case japanese = "Japanese"
+        case russianEnglish = "RU, EN"
+        case gigaAMMultilingual = "21 Languages"
+        case russianEnglishUkrainian = "RU, EN, UK"
     }
 
     public enum ModelBadge: String, CaseIterable, Sendable {
@@ -67,6 +70,45 @@ public struct ModelRegistry {
             sizeBytes: 480_000_000,
             languageSupport: .multilingual,
             badges: [.multilingual, .mostAccurate]
+        ),
+
+        TranscriptionModelInfo(
+            id: ModelType.gigaAMv4.rawValue,
+            type: .gigaAMv4,
+            displayName: ModelType.gigaAMv4.displayName,
+            version: "INT8",
+            description: "Russian and English dictation with automatic punctuation and capitalization.",
+            accuracyRating: 5,
+            speedRating: 4,
+            sizeBytes: LocalSpeechModel.v4.downloadSize,
+            languageSupport: .russianEnglish,
+            badges: [.multilingual]
+        ),
+
+        TranscriptionModelInfo(
+            id: ModelType.gigaAMMultilingualV2.rawValue,
+            type: .gigaAMMultilingualV2,
+            displayName: ModelType.gigaAMMultilingualV2.displayName,
+            version: "INT8",
+            description: "Detects 21 languages automatically, including Russian, English, German and Kazakh.",
+            accuracyRating: 5,
+            speedRating: 3,
+            sizeBytes: LocalSpeechModel.multilingual.downloadSize,
+            languageSupport: .gigaAMMultilingual,
+            badges: [.multilingual]
+        ),
+
+        TranscriptionModelInfo(
+            id: ModelType.tinyASR.rawValue,
+            type: .tinyASR,
+            displayName: ModelType.tinyASR.displayName,
+            version: "INT4",
+            description: "Compact model for Russian, English and Ukrainian. Choose your dictation language above.",
+            accuracyRating: 4,
+            speedRating: 5,
+            sizeBytes: LocalSpeechModel.tinyASR.downloadSize,
+            languageSupport: .russianEnglishUkrainian,
+            badges: [.compact, .multilingual]
         ),
 
         // Parakeet TDT-CTC 110M - Smallest Parakeet, fused preprocessor+encoder
@@ -188,7 +230,7 @@ public struct ModelRegistry {
         var result = allModels
 
         if let language = languageSupport {
-            result = result.filter { $0.languageSupport == language }
+            result = result.filter { language == .multilingual ? $0.type.isMultilingual : $0.languageSupport == language }
         }
 
         if !badges.isEmpty {

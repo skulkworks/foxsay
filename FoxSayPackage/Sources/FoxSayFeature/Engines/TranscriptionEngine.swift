@@ -94,6 +94,10 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
     // Streaming via FluidAudio — transcribes while you speak
     case nemotronStreaming = "nemotron-streaming"
 
+    case gigaAMv4 = "gigaam-v4-rnnt"
+    case gigaAMMultilingualV2 = "gigaam-multilingual-v2-rnnt"
+    case tinyASR = "tinyasr-en-ru-uk"
+
     // Legacy alias
     case whisperKit = "whisperkit"
 
@@ -110,6 +114,9 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .parakeetTdtCtc110m: return "Parakeet TDT-CTC 110M"
         case .parakeetJa: return "Parakeet Japanese"
         case .nemotronStreaming: return "Nemotron Streaming"
+        case .gigaAMv4: return "GigaAM-v4 RNN-T"
+        case .gigaAMMultilingualV2: return "GigaAM Multilingual v2"
+        case .tinyASR: return "tinyasr"
         }
     }
 
@@ -124,6 +131,9 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .parakeetTdtCtc110m: return "Parakeet 110M"
         case .parakeetJa: return "Parakeet JA"
         case .nemotronStreaming: return "Nemotron Live"
+        case .gigaAMv4: return "GigaAM-v4"
+        case .gigaAMMultilingualV2: return "GigaAM Multi v2"
+        case .tinyASR: return displayName
         }
     }
 
@@ -147,12 +157,19 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
             return "Japanese-only, tuned for Japanese speech (~620MB)"
         case .nemotronStreaming:
             return "Types as you speak, English (~590MB)"
+        case .gigaAMv4:
+            return "Russian and English with automatic punctuation (254 MB)"
+        case .gigaAMMultilingualV2:
+            return "Automatic language detection across 21 languages (804 MB)"
+        case .tinyASR:
+            return "Russian, English or Ukrainian (35 MB)"
         }
     }
 
     public var isMultilingual: Bool {
         switch self {
-        case .whisperTiny, .whisperBase, .whisperKit, .whisperSmall, .whisperLargeTurbo, .parakeetV3:
+        case .whisperTiny, .whisperBase, .whisperKit, .whisperSmall, .whisperLargeTurbo, .parakeetV3,
+             .gigaAMv4, .gigaAMMultilingualV2, .tinyASR:
             return true
         case .parakeetV2, .parakeetTdtCtc110m, .parakeetJa, .nemotronStreaming:
             return false
