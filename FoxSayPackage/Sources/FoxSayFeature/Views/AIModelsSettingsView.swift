@@ -71,18 +71,9 @@ public struct AIModelsSettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(item: $editingProvider) { provider in
-            RemoteProviderEditSheet(provider: provider) { updated in
-                let credentialsChanged = providerManager.updateProvider(updated)
+            RemoteProviderEditSheet(provider: provider) { updated, discovery in
+                providerManager.saveProvider(updated, discovery: discovery)
                 editingProvider = nil
-                // Auto-test if credentials changed and API key is set
-                if credentialsChanged && updated.apiKey != nil && !updated.apiKey!.isEmpty {
-                    Task {
-                        // Get the updated provider from the manager
-                        if let current = providerManager.remoteProviders.first(where: { $0.id == updated.id }) {
-                            await providerManager.testConnection(for: current)
-                        }
-                    }
-                }
             } onCancel: {
                 editingProvider = nil
             }
@@ -91,15 +82,9 @@ public struct AIModelsSettingsView: View {
             RemoteProviderEditSheet(
                 provider: RemoteProvider(name: "", baseURL: ""),
                 isNew: true
-            ) { newProvider in
-                providerManager.addProvider(newProvider)
+            ) { newProvider, discovery in
+                providerManager.saveProvider(newProvider, discovery: discovery)
                 showingAddProvider = false
-                // Auto-test new provider if API key is set
-                if newProvider.apiKey != nil && !newProvider.apiKey!.isEmpty {
-                    Task {
-                        await providerManager.testConnection(for: newProvider)
-                    }
-                }
             } onCancel: {
                 showingAddProvider = false
             }
@@ -395,19 +380,24 @@ struct RemoteProviderEditSheet: View {
     @State private var apiKey: String
     @State private var modelName: String
     @State private var isEnabled: Bool
-    @State private var availableModels: [String] = []
-    @State private var isFetchingModels = false
+    @ObservedObject private var providerManager = LLMProviderManager.shared
+    @State private var discovery: (endpoint: RemoteEndpoint, result: ConnectionTestResult)?
+    @State private var fetchTask: Task<Void, Never>?
     @State private var modelFilter: String = ""
     @State private var showModelPicker = false
     @State private var showHelp = false
-    @State private var fetchError: String?
 
     let originalProvider: RemoteProvider
     let isNew: Bool
-    let onSave: (RemoteProvider) -> Void
+    let onSave: (RemoteProvider, ConnectionTestResult) -> Void
     let onCancel: () -> Void
 
-    init(provider: RemoteProvider, isNew: Bool = false, onSave: @escaping (RemoteProvider) -> Void, onCancel: @escaping () -> Void) {
+    init(
+        provider: RemoteProvider,
+        isNew: Bool = false,
+        onSave: @escaping (RemoteProvider, ConnectionTestResult) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
         self.originalProvider = provider
         self.isNew = isNew
         self.onSave = onSave
@@ -417,18 +407,30 @@ struct RemoteProviderEditSheet: View {
         _apiKey = State(initialValue: provider.apiKey ?? "")
         _modelName = State(initialValue: provider.modelName ?? "")
         _isEnabled = State(initialValue: provider.isEnabled)
-        // Load cached models if available
-        let cached = LLMProviderManager.shared.cachedModels[provider.id] ?? []
-        _availableModels = State(initialValue: cached)
+    }
+
+    private var endpoint: RemoteEndpoint {
+        RemoteEndpoint(baseURL: baseURL, apiKey: apiKey)
+    }
+
+    private var draftResult: ConnectionTestResult? {
+        guard let discovery, discovery.endpoint == endpoint else { return nil }
+        return discovery.result
+    }
+
+    private var modelResult: ConnectionTestResult {
+        if let draftResult { return draftResult }
+        guard !isNew, originalProvider.endpoint == endpoint else { return .idle }
+        return providerManager.connectionTestResults[originalProvider.id] ?? .idle
+    }
+
+    private var availableModels: [String] {
+        if case .success(let models) = modelResult { return models }
+        return []
     }
 
     private var isValid: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty &&
-        !baseURL.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    private var canFetchModels: Bool {
-        !baseURL.trimmingCharacters(in: .whitespaces).isEmpty
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && endpoint.baseURL != nil
     }
 
     var body: some View {
@@ -448,25 +450,15 @@ struct RemoteProviderEditSheet: View {
                 }
 
                 Section("Model") {
-                    LabeledContent("Model Name") {
+                    LabeledContent("Model ID") {
                         HStack(spacing: 8) {
-                            if availableModels.isEmpty {
-                                TextField("Model Name", text: $modelName, prompt: Text("e.g., gpt-5-chat-latest"))
-                                    .labelsHidden()
-                            } else {
-                                Button {
-                                    modelFilter = ""
-                                    showModelPicker = true
-                                } label: {
-                                    StyledMenuLabel(modelName.isEmpty ? "Select a model" : modelName)
-                                }
-                                .buttonStyle(.plain)
-                            }
+                            TextField("Model ID", text: $modelName, prompt: Text("Enter a model ID"))
+                                .labelsHidden()
 
                             Button {
                                 fetchModels()
                             } label: {
-                                if isFetchingModels {
+                                if modelResult == .testing {
                                     ProgressView()
                                         .controlSize(.small)
                                         .frame(width: 16, height: 16)
@@ -476,21 +468,30 @@ struct RemoteProviderEditSheet: View {
                                 }
                             }
                             .buttonStyle(.borderless)
-                            .disabled(!canFetchModels || isFetchingModels)
+                            .disabled(!endpoint.canListModels || modelResult == .testing)
                             .help("Fetch available models")
                         }
                     }
 
-                    if let error = fetchError {
+                    if case .failure(let error) = modelResult {
                         Text(error)
                             .font(.caption)
                             .foregroundStyle(Color.statusError)
-                    }
+                    } else if !availableModels.isEmpty {
+                        Button {
+                            modelFilter = ""
+                            showModelPicker = true
+                        } label: {
+                            let count = availableModels.count
+                            Label("Browse \(count) model\(count == 1 ? "" : "s")…", systemImage: "magnifyingglass")
+                        }
+                        .buttonStyle(.borderless)
 
-                    if !availableModels.isEmpty {
-                        Text("\(availableModels.count) models available")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if !modelName.isEmpty && !availableModels.contains(modelName) {
+                            Text("This ID isn’t listed for text chat. You can keep it or choose a listed model.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -541,17 +542,26 @@ struct RemoteProviderEditSheet: View {
                 let updated = RemoteProvider(
                     id: originalProvider.id,
                     name: name.trimmingCharacters(in: .whitespaces),
-                    baseURL: baseURL.trimmingCharacters(in: .whitespaces),
-                    apiKey: apiKey.isEmpty ? nil : apiKey,
+                    baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                    apiKey: endpoint.apiKey,
                     modelName: modelName.isEmpty ? nil : modelName,
                     isEnabled: isEnabled,
                     isBuiltIn: originalProvider.isBuiltIn,
                     isVerified: originalProvider.isVerified
                 )
-                onSave(updated)
+                onSave(updated, draftResult ?? .idle)
             }
         }
         .frame(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 460)
+        .onChange(of: endpoint, initial: true) { _, current in
+            fetchTask?.cancel()
+            discovery = nil
+            // Never send a saved key to an address being typed. A new URL needs Refresh or Save.
+            guard !isNew, current.baseURL == originalProvider.endpoint.baseURL,
+                  current.canListModels, modelResult == .idle else { return }
+            fetchModels(debounce: true)
+        }
+        .onDisappear { fetchTask?.cancel() }
         .sheet(isPresented: $showModelPicker) {
             ModelPickerSheet(
                 models: availableModels,
@@ -566,39 +576,23 @@ struct RemoteProviderEditSheet: View {
         }
     }
 
-    private func fetchModels() {
-        guard canFetchModels else { return }
-
-        isFetchingModels = true
-        fetchError = nil
-
-        let tempProvider = RemoteProvider(
-            name: "temp",
-            baseURL: baseURL.trimmingCharacters(in: .whitespaces),
-            apiKey: apiKey.isEmpty ? nil : apiKey,
-            modelName: nil,
-            isEnabled: true
-        )
-
-        Task {
-            let service = RemoteLLMService(provider: tempProvider)
-            let result = await service.testConnection()
-
-            await MainActor.run {
-                isFetchingModels = false
-                switch result {
-                case .success(let models):
-                    let sortedModels = models.sorted()
-                    availableModels = sortedModels
-                    // Cache the models for this provider
-                    LLMProviderManager.shared.cachedModels[originalProvider.id] = sortedModels
-                    if modelName.isEmpty, let first = sortedModels.first {
-                        modelName = first
-                    }
-                case .failure(let error):
-                    fetchError = error.localizedDescription
-                    availableModels = []
-                }
+    private func fetchModels(debounce: Bool = false) {
+        let current = endpoint
+        guard current.canListModels else { return }
+        fetchTask?.cancel()
+        let provider = RemoteProvider(name: name, baseURL: baseURL, apiKey: current.apiKey)
+        discovery = (current, .testing)
+        fetchTask = Task {
+            if debounce {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+            }
+            let result = await RemoteLLMService(provider: provider).testConnection()
+            guard !Task.isCancelled, current == endpoint else { return }
+            discovery = (current, ConnectionTestResult(result))
+            // Saving without a model sends "default", which most providers reject.
+            if modelName.isEmpty, case .success(let models) = result, let first = models.first {
+                modelName = first
             }
         }
     }
