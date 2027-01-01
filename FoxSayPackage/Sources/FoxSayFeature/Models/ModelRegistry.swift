@@ -17,8 +17,6 @@ public struct TranscriptionModelInfo: Identifiable, Sendable {
         case englishOnly = "English"
         case multilingual = "25 Languages"
         case japanese = "Japanese"
-        case russianEnglish = "RU, EN"
-        case gigaAMMultilingual = "21 Languages"
         case tinyASR = "75 Languages"
     }
 
@@ -73,32 +71,6 @@ public struct ModelRegistry {
         ),
 
         TranscriptionModelInfo(
-            id: ModelType.gigaAMv4.rawValue,
-            type: .gigaAMv4,
-            displayName: ModelType.gigaAMv4.displayName,
-            version: "INT8",
-            description: "Russian and English dictation with automatic punctuation and capitalization.",
-            accuracyRating: 5,
-            speedRating: 4,
-            sizeBytes: LocalSpeechModel.v4.downloadSize,
-            languageSupport: .russianEnglish,
-            badges: [.multilingual]
-        ),
-
-        TranscriptionModelInfo(
-            id: ModelType.gigaAMMultilingualV2.rawValue,
-            type: .gigaAMMultilingualV2,
-            displayName: ModelType.gigaAMMultilingualV2.displayName,
-            version: "INT8",
-            description: "Detects 21 languages automatically, including Russian, English, German and Kazakh.",
-            accuracyRating: 5,
-            speedRating: 3,
-            sizeBytes: LocalSpeechModel.multilingual.downloadSize,
-            languageSupport: .gigaAMMultilingual,
-            badges: [.multilingual]
-        ),
-
-        TranscriptionModelInfo(
             id: ModelType.tinyASR.rawValue,
             type: .tinyASR,
             displayName: ModelType.tinyASR.displayName,
@@ -106,7 +78,7 @@ public struct ModelRegistry {
             description: "Choose a language to download its pack. Languages in the same pack share a single download.",
             accuracyRating: 4,
             speedRating: 5,
-            sizeBytes: LocalSpeechModel.tinyASR.downloadSize,
+            sizeBytes: TinyASRPack.original.downloadSize,
             languageSupport: .tinyASR,
             badges: [.compact, .multilingual]
         ),

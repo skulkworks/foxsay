@@ -4,13 +4,13 @@ import Foundation
 struct TinyASRPack: Sendable {
     let name: String
     let codes: [String]
-    let file: SpeechModelFile
+    let file: TinyASRFile
     let expandedBytes: Int64
 
     // Keep using the unpacked file from the original three-language download.
     static let original = TinyASRPack(
         name: "en-ru-uk", codes: ["en", "ru", "uk"],
-        file: SpeechModelFile(name: "en-ru-uk.tzf", bytes: 38_257_705,
+        file: TinyASRFile(name: "en-ru-uk.tzf", bytes: 38_257_705,
             sha256: "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
             gzipBytes: 33_400_935),
         expandedBytes: 38_257_705
@@ -21,11 +21,11 @@ struct TinyASRPack: Sendable {
     private static func pack(_ name: String, _ codes: [String], _ size: Int64,
                              _ expanded: Int64, _ digest: String) -> Self {
         Self(name: name, codes: codes,
-             file: SpeechModelFile(name: name + ".tzf.gz", bytes: size, sha256: digest),
+             file: TinyASRFile(name: name + ".tzf.gz", bytes: size, sha256: digest),
              expandedBytes: expanded)
     }
 
-    // TelegramMessenger/TinyASR at the revision pinned in LocalSpeechModel.
+    // TelegramMessenger/TinyASR at the revision pinned in TinyASRPack.source.
     // Prefer en-ru-uk for English and the dedicated Persian and Bengali packs
     // for a new download. A compatible pack on disk takes precedence.
     static let all: [Self] = [
@@ -113,7 +113,7 @@ struct TinyASRPack: Sendable {
         guard file.name.hasSuffix(".gz") else { return try load(url) }
         let temporary = URL.temporaryDirectory.appending(component: UUID().uuidString + ".tzf")
         defer { try? FileManager.default.removeItem(at: temporary) }
-        try SpeechModelFile.decompress(url, to: temporary, expectedBytes: expandedBytes)
+        try TinyASRFile.decompress(url, to: temporary, expectedBytes: expandedBytes)
         return try load(temporary)
     }
 }

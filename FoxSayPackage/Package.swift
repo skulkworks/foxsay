@@ -13,9 +13,6 @@ let package = Package(
         ),
     ],
     dependencies: [
-        // Microsoft's 1.24.2 bindings and original archive checksums, mirrored
-        // because the upstream Swift package and binary host are unavailable.
-        .package(url: "https://github.com/w20labs/onnxruntime-swift-package-manager.git", exact: "1.24.2"),
         .package(url: "https://github.com/cayde-6/TinyASRSwift.git", exact: "0.3.0"),
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.12.0"),
         // 0.15.5 is the floor: earlier releases fail to compile under Swift 6.3's
@@ -38,7 +35,6 @@ let package = Package(
         .target(
             name: "FoxSayFeature",
             dependencies: [
-                .product(name: "onnxruntime", package: "onnxruntime-swift-package-manager"),
                 .product(name: "TinyASR", package: "TinyASRSwift"),
                 "WhisperKit",
                 "FluidAudio",

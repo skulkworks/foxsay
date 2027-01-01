@@ -13,7 +13,7 @@ A macOS mac app for on-device speech-to-text dictation, built for developers and
 
 ## Features
 
-- **On-device transcription** using Parakeet, Nemotron, Whisper, GigaAM or tinyasr
+- **On-device transcription** using NVIDIA Parakeet (via FluidAudio), OpenAI Whisper (via WhisperKit) or tinyasr
 - **Hold-to-talk hotkey** with configurable modifier keys and activation modes (hold, toggle, double-tap)
 - **Voice modes** for context-aware dictation for Markdown
 - **Three studio meters** (LED Meter, Analyzer and Waveform) for a more interactive experience when dictating
@@ -86,43 +86,31 @@ The following engines implement `TranscriptionEngine`.
 |--------|---------|--------|------|
 | **Parakeet** | FluidAudio | TDT-CTC 110M (English), V2 (English), V3 (25 languages), Japanese | 230-620 MB |
 | **Whisper** | WhisperKit | tiny, base, small, large-turbo | 39-809 MB |
-| **Nemotron Streaming** | FluidAudio | Live English transcription | 590 MB |
-| **GigaAM-v4 RNN-T** | ONNX Runtime | Russian and English, automatic | 254 MB |
-| **GigaAM Multilingual v2** | ONNX Runtime | 21 languages, automatic | 804 MB |
 | **tinyasr** | TinyASRSwift | 75 languages with dialect and script options | 30–40 MB per pack |
 
 `ModelManager` handles engine selection, model downloads, and routing transcription requests to the active engine. Models are stored in `~/Library/Application Support/`.
 
-### GigaAM and tinyasr
+### tinyasr
 
-All three models return text when you finish speaking. In **Speech Models** or
-the setup assistant, select a GigaAM model and click **Download**, or select
-**tinyasr** and open the language picker. Search by name or code. Choosing a
-language downloads its pack and, on first use, the shared Silero voice detector
-(about 2 MB). Russian is the initial tinyasr language. Launching FoxSay or
-opening the picker does not start a download.
+Choose **tinyasr** in the setup assistant or **Speech Models**, then search for
+a language by name or code. Selecting a language downloads its pack and, on
+first use, the shared Silero voice detector (about 2 MB). Russian is the initial
+tinyasr language. Launching FoxSay or opening the picker starts no downloads.
 
-The 38 tinyasr packs cover 94 options including dialects and writing systems.
-German and French share one pack, for example. Switching between them works
-offline after the first download. FoxSay remembers your language and reuses
-compatible packs, including the original English, Russian and Ukrainian pack.
+The 38 [language packs](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)
+cover 75 languages with 94 choices including dialects and writing systems.
+FoxSay remembers your language and reuses compatible packs. For example, German
+and French share a pack, so you can switch between them offline after one download.
 
-The [GigaAM](https://github.com/salute-developers/GigaAM) engines use third-party
-INT8 exports of the formatted RNN-T models from
-[TypeWhisper](https://huggingface.co/TypeWhisper/gigaam-v4-onnx) and
-[DonYin](https://huggingface.co/DonYin/gigaam-multilingual-v2-onnx).
-Accelerate computes the log-mel features and ONNX Runtime runs on the CPU.
-Clips over 20 seconds split at low-energy points. [tinyasr](https://github.com/dkaraush/tinyasr)
-uses the native INT4 [language packs and Silero VAD](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models).
+[tinyasr](https://github.com/dkaraush/tinyasr) transcribes on device when you
+stop recording. Any remote post-processing configured in FoxSay still applies
+to the transcript. `TinyASRDownload.swift` and `TinyASRLanguage.swift` pin the
+model revision and SHA-256 digests. Cancelling keeps verified files in
+`~/Library/Application Support/FoxSay/Models/tinyasr-en-ru-uk`. A retry restarts
+the interrupted file.
 
-`LocalSpeechModel.swift` and `TinyASRLanguage.swift` pin the download revisions
-and SHA-256 digests. The cache is `~/Library/Application Support/FoxSay/Models/<model-id>`.
-Cancelling keeps verified files. A retry restarts the interrupted file. These
-engines run offline without a Python environment. Any remote AI post-processing
-configured separately in FoxSay still applies to the transcript.
-
-To exercise all three installed models using a synthetic Russian fixture, run
-the package tests from the repository root with Xcode and the macOS Milena voice.
+To test offline dictation, download the Russian pack in FoxSay and run the
+following from the repository root with Xcode and the macOS Milena voice.
 
 ```bash
 mkdir -p build
@@ -281,10 +269,9 @@ FoxSayPackage/                   # Swift package with all feature code
       TranscriptionEngine.swift  # Protocol definition
       ParakeetEngine.swift       # FluidAudio / Parakeet TDT
       WhisperKitEngine.swift     # WhisperKit / Whisper
-      LocalSpeechEngine.swift    # GigaAM and tinyasr sessions
-      LocalSpeechModel.swift     # Pinned assets and installation
+      TinyASREngine.swift        # tinyasr dictation
+      TinyASRDownload.swift      # Pack and voice detector downloads
       TinyASRLanguage.swift      # Language codes and shared tinyasr packs
-      GigaAMRecognizer.swift     # Log-mel features and RNN-T decoding
       EngineManager.swift        # Model selection and routing
     Processing/
       CorrectionPipeline.swift   # Multi-stage text processing
@@ -317,7 +304,6 @@ FoxSayPackage/                   # Swift package with all feature code
 |---------|--------|---------|
 | WhisperKit | `argmaxinc/WhisperKit` (v0.12.0+) | Whisper speech recognition |
 | FluidAudio | `FluidInference/FluidAudio` (v0.15.5+) | Parakeet speech recognition |
-| ONNX Runtime | `w20labs/onnxruntime-swift-package-manager` (1.24.2, mirror with Microsoft archive checksums) | GigaAM inference |
 | TinyASRSwift | `cayde-6/TinyASRSwift` (0.3.0) | Native tinyasr runtime |
 | mlx-swift-lm | `ml-explore/mlx-swift-lm` (v3.31.4+) | Local LLM inference via Apple MLX |
 | swift-huggingface | `huggingface/swift-huggingface` (v0.9.0+) | Hugging Face Hub client for model downloads |

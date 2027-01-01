@@ -207,7 +207,7 @@ struct TinyASRLanguagePicker: View {
     private func row(_ language: TinyASRLanguage) -> some View {
         let directory = ModelManager.modelsDirectory.appending(component: ModelType.tinyASR.rawValue)
         let pack = language.pack(in: directory)
-        let bytes = LocalSpeechModel.tinyASR.files(for: pack)
+        let bytes = pack.files
             .filter { !$0.hasExpectedSize(in: directory) }.reduce(Int64(0)) { $0 + $1.downloadSize }
         let selected = manager.tinyASRLanguage == language
 
@@ -350,10 +350,6 @@ struct ModelCardView: View {
             return "character.bubble"
         case .nemotronStreaming:
             return "text.cursor"
-        case .gigaAMv4:
-            return "waveform.badge.mic"
-        case .gigaAMMultilingualV2:
-            return "globe"
         case .tinyASR:
             return "cpu"
         }

@@ -2,66 +2,17 @@ import CryptoKit
 import Foundation
 import zlib
 
-/// Fixed exports only. No downloaded Python, model scripts or remote inference.
-enum LocalSpeechModel: String, CaseIterable, Sendable {
-    case v4 = "v4_rnnt"
-    case multilingual = "multilingual_v2_rnnt"
-    case tinyASR = "tinyasr"
+extension TinyASRPack {
+    static let source = URL(string: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models")!
 
-    var type: ModelType {
-        switch self {
-        case .v4: .gigaAMv4
-        case .multilingual: .gigaAMMultilingualV2
-        case .tinyASR: .tinyASR
-        }
-    }
-
-    var source: URL {
-        let path: String
-        switch self {
-        case .v4:
-            path = "TypeWhisper/gigaam-v4-onnx/resolve/9ae7c36c908bf7386913b447f6d9d6d2e856d3f8"
-        case .multilingual:
-            path = "DonYin/gigaam-multilingual-v2-onnx/resolve/1a61a2fb7d5d4fb739e069b1e8bed0b5f5b5baf0"
-        case .tinyASR:
-            path = "TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models"
-        }
-        return URL(string: "https://huggingface.co/")!.appending(path: path)
-    }
-
-    static let vad = SpeechModelFile(name: "silero_vad.onnx", bytes: 2_204_103,
+    static let vad = TinyASRFile(name: "silero_vad.onnx", bytes: 2_204_103,
         sha256: "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
         gzipBytes: 1_936_861)
 
-    func files(for pack: TinyASRPack = .original) -> [SpeechModelFile] {
-        switch self {
-        case .v4:
-            [
-                SpeechModelFile(name: "v4_rnnt_encoder.int8.onnx", bytes: 241_509_989,
-                    sha256: "539acb92a0c5e996d16e30d14317171060a56ddc0005ff1feb1abbe2b32c6ae9"),
-                SpeechModelFile(name: "v4_rnnt_advance.onnx", bytes: 12_754_722,
-                    sha256: "2bda88eafc6272315b7d4fb452e60967777c8b2f7f641662b4a9c10c8ede1223"),
-                SpeechModelFile(name: "v4_rnnt_e2e_vocab.txt", bytes: 9_982,
-                    sha256: "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923"),
-            ]
-        case .multilingual:
-            [
-                SpeechModelFile(name: "multilingual_v2_rnnt_encoder.int8.onnx", bytes: 780_700_803,
-                    sha256: "0929f08fb05cf7c18ea11a30318770377fe1de3879d07722c16c662b85a15082"),
-                SpeechModelFile(name: "multilingual_v2_rnnt_advance.onnx", bytes: 23_010_854,
-                    sha256: "32eac2abd4c5fbcc3cded3a4f62280ff719b11f2e4353bef69fe4a7151e90d30"),
-                SpeechModelFile(name: "multilingual_v2_rnnt_e2e_vocab.txt", bytes: 40_401,
-                    sha256: "0d6873073f5ba056dcd2ecd57654f27ff84c2474c7b399b6d39a9dfecdf533f1"),
-            ]
-        case .tinyASR:
-            [pack.file, Self.vad]
-        }
-    }
+    var files: [TinyASRFile] { [file, Self.vad] }
+    var downloadSize: Int64 { file.downloadSize + Self.vad.downloadSize }
 
-    var downloadSize: Int64 { files().reduce(0) { $0 + $1.downloadSize } }
-
-    func download(_ files: [SpeechModelFile], to directory: URL, progress: ModelDownloadProgress) async throws {
-        let downloadSize = files.reduce(Int64(0)) { $0 + $1.downloadSize }
+    func download(to directory: URL, progress: ModelDownloadProgress) async throws {
         progress.reset()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let session = URLSession(configuration: .ephemeral)
@@ -82,7 +33,7 @@ enum LocalSpeechModel: String, CaseIterable, Sendable {
                     }
                 }
                 defer { monitor.cancel() }
-                let remote = source.appending(component: file.remoteName)
+                let remote = Self.source.appending(component: file.remoteName)
                 try Task.checkCancellation()
                 let (temporary, response) = try await session.download(from: remote)
                 defer { try? FileManager.default.removeItem(at: temporary) }
@@ -98,7 +49,7 @@ enum LocalSpeechModel: String, CaseIterable, Sendable {
     }
 }
 
-struct SpeechModelFile: Sendable {
+struct TinyASRFile: Sendable {
     let name: String
     let bytes: Int64
     let sha256: String

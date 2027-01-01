@@ -43,9 +43,7 @@ public class ModelManager: ObservableObject {
         // Streaming
         models[.nemotronStreaming] = NemotronStreamingEngine()
 
-        for model in LocalSpeechModel.allCases {
-            models[model.type] = LocalSpeechEngine(model, language: tinyASRLanguage)
-        }
+        models[.tinyASR] = TinyASREngine(language: tinyASRLanguage)
 
         // Check initial model state and preload if ready
         Task {
@@ -79,7 +77,7 @@ public class ModelManager: ObservableObject {
     /// Select a different model
     public func selectModel(_ type: ModelType) async {
         guard !isDownloading, type != currentModelType || (!isPreloading && !isModelLoaded) else { return }
-        let previous = currentModel as? LocalSpeechEngine
+        let previous = currentModel as? TinyASREngine
         currentModelType = type
         UserDefaults.standard.set(type.rawValue, forKey: "selectedModel")
         downloadError = nil
@@ -92,17 +90,17 @@ public class ModelManager: ObservableObject {
     /// at launch and selecting the tinyasr card must leave the network idle.
     func selectTinyASRLanguage(_ language: TinyASRLanguage) async {
         guard currentModelType == .tinyASR, !isDownloading, !isPreloading,
-              let previous = currentModel as? LocalSpeechEngine else { return }
+              let previous = currentModel as? TinyASREngine else { return }
         tinyASRLanguage = language
         UserDefaults.standard.set(language.id, forKey: TinyASRLanguage.defaultsKey)
         downloadError = nil
 
-        if isModelLoaded, previous.pack?.codes.contains(language.id) == true {
+        if isModelLoaded, previous.pack.codes.contains(language.id) {
             await previous.useLanguage(language)
             return
         }
 
-        models[.tinyASR] = LocalSpeechEngine(.tinyASR, language: language)
+        models[.tinyASR] = TinyASREngine(language: language)
         isModelReady = false
         isModelLoaded = false
         await prepareSelection(unloading: previous)
@@ -114,10 +112,9 @@ public class ModelManager: ObservableObject {
 
     /// File checks can take a moment on large models. Keep the download
     /// button hidden until we've established that files are missing.
-    private func prepareSelection(unloading previous: LocalSpeechEngine? = nil) async {
+    private func prepareSelection(unloading previous: TinyASREngine? = nil) async {
         let type = currentModelType
         isPreloading = true
-        // Avoid keeping multiple large ONNX sessions resident after switching.
         await previous?.unload()
         guard currentModelType == type else { return }
         await refreshModelReadyState()
@@ -175,7 +172,7 @@ public class ModelManager: ObservableObject {
         } catch {
             guard currentModelType == type else { return }
             print("FoxSay: Model preload failed: \(error)")
-            if model is LocalSpeechEngine { downloadError = error.localizedDescription }
+            if model is TinyASREngine { downloadError = error.localizedDescription }
         }
 
         isPreloading = false
