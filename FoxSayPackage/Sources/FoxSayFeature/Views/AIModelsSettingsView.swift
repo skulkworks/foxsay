@@ -590,6 +590,10 @@ struct RemoteProviderEditSheet: View {
             let result = await RemoteLLMService(provider: provider).testConnection()
             guard !Task.isCancelled, current == endpoint else { return }
             discovery = (current, ConnectionTestResult(result))
+            // Saving without a model sends "default", which most providers reject.
+            if modelName.isEmpty, case .success(let models) = result, let first = models.first {
+                modelName = first
+            }
         }
     }
 }
