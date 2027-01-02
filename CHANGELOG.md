@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.1 (2027-01-02, build 18)
+
+### New
+- Qwen3.5 4B, the best local AI model we've tried for cleaning up dictation. We ran 22 models through FoxSay's own prompts, and it was the only one that applied every spoken correction and left every ordinary sentence alone. It's a 3.1 GB download and works best on a Mac with 16 GB of memory. Qwen 2.5 1.5B is still the recommended one, because it's a third of the size
+
+### Improved
+- The list of local AI models is down to three worth choosing between: Qwen 2.5 1.5B, Qwen3.5 4B and Gemma 4 E2B. If you have one of the others, it stays in your list marked as retired and keeps working
+
+### Fixed
+- FoxSay forgot your local AI models every time it restarted, so prompts and vocal corrections stopped working until you pressed Download again. They're remembered now, and the ones it lost track of come back by themselves
+- Deleting a local AI model now frees the disk space. It used to leave the files behind
+- Choosing tinyasr before its language pack was downloaded left you with no Download button. There is one now, next to the language menu
+
 ## 2.3.0 (2027-01-02, build 17)
 
 ### New
