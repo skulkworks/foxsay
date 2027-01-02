@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.0 (2027-01-02, build 17)
+
+### New
+- tinyasr, a small speech model that covers 75 languages. Choose your language and FoxSay downloads just the pack for it, 30–40 MB, plus a 2 MB speech detector the first time. Languages in the same pack share the download, so French and German only need one. It starts on your Mac's own language where tinyasr supports it, or English otherwise, and nothing is downloaded until you ask for it. You'll find it in Speech Models and in the setup assistant. Contributed by Qteb
+
+### Improved
+- The model list in AI Models is complete now. It used to leave out newer OpenAI models, including the reasoning ones, and stopped after the first page when a provider had a long list. It also refreshes when you change the key, and you can still type a model ID yourself. Also contributed by Qteb
+- Adding an AI provider without choosing a model now fills in the first one from its list. It used to save with no model at all, which most providers reject
+- The setup assistant offers every speech model rather than five of them, and shows when the one you picked is loading and when it is ready
+
 ## 2.2.2 (2026-09-17, build 16)
 
 ### Fixed
