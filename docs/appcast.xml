@@ -6,22 +6,28 @@
         <description>Updates for FoxSay</description>
         <language>en</language>
         <item>
-            <title>Version 2.2.2</title>
-            <pubDate>Thu, 17 Sep 2026 16:15:10 -0600</pubDate>
-            <sparkle:version>16</sparkle:version>
-            <sparkle:shortVersionString>2.2.2</sparkle:shortVersionString>
+            <title>Version 2.3.0</title>
+            <pubDate>Sat, 02 Jan 2027 12:01:11 +0000</pubDate>
+            <sparkle:version>17</sparkle:version>
+            <sparkle:shortVersionString>2.3.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <description><![CDATA[
-<h3>Fixed</h3>
+<h3>New</h3>
 <ul>
-<li>Switching from Nemotron Streaming to a regular speech model could make each new dictation replace the previous one in any app. FoxSay now clears live text tracking between recordings, so completed dictations stay in place without needing to restart the app</li>
+<li>tinyasr, a small speech model that covers 75 languages. Choose your language and FoxSay downloads just the pack for it, 30–40 MB, plus a 2 MB speech detector the first time. Languages in the same pack share the download, so French and German only need one. It starts on your Mac's own language where tinyasr supports it, or English otherwise, and nothing is downloaded until you ask for it. You'll find it in Speech Models and in the setup assistant. Contributed by Qteb</li>
+</ul>
+<h3>Improved</h3>
+<ul>
+<li>The model list in AI Models is complete now. It used to leave out newer OpenAI models, including the reasoning ones, and stopped after the first page when a provider had a long list. It also refreshes when you change the key, and you can still type a model ID yourself. Also contributed by Qteb</li>
+<li>Adding an AI provider without choosing a model now fills in the first one from its list. It used to save with no model at all, which most providers reject</li>
+<li>The setup assistant offers every speech model rather than five of them, and shows when the one you picked is loading and when it is ready</li>
 </ul>
             ]]></description>
             <enclosure
-                url="https://updates.skulkworks.dev/foxsay/FoxSay-2.2.2-16.dmg"
-                length="20487160"
+                url="https://updates.skulkworks.dev/foxsay/FoxSay-2.3.0-17.dmg"
+                length="21801754"
                 type="application/octet-stream"
-                sparkle:edSignature="jG+oP0BQNG2eDP0GZskxfUsMgfnGGY8kH0LZb/1kSbbPJz+u3tLxIQ2O7DWo2dIZkwUpgHF7nO7FsOJxdWwaCQ=="
+                sparkle:edSignature="QrSTadC1XYWdg0f6AJn9D7iyHQNX4XI5AdvuOorW9gliLa6JJEQtFncc4O34FtTIN/lIunv0iNjyVEk6ZRZCCg=="
             />
         </item>
     </channel>
