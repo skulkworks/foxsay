@@ -6,28 +6,32 @@
         <description>Updates for FoxSay</description>
         <language>en</language>
         <item>
-            <title>Version 2.3.0</title>
-            <pubDate>Sat, 02 Jan 2027 12:01:11 +0000</pubDate>
-            <sparkle:version>17</sparkle:version>
-            <sparkle:shortVersionString>2.3.0</sparkle:shortVersionString>
+            <title>Version 2.3.1</title>
+            <pubDate>Sat, 02 Jan 2027 13:28:09 +0000</pubDate>
+            <sparkle:version>18</sparkle:version>
+            <sparkle:shortVersionString>2.3.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <description><![CDATA[
 <h3>New</h3>
 <ul>
-<li>tinyasr, a small speech model that covers 75 languages. Choose your language and FoxSay downloads just the pack for it, 30–40 MB, plus a 2 MB speech detector the first time. Languages in the same pack share the download, so French and German only need one. It starts on your Mac's own language where tinyasr supports it, or English otherwise, and nothing is downloaded until you ask for it. You'll find it in Speech Models and in the setup assistant. Contributed by Qteb</li>
+<li>Qwen3.5 4B, the best local AI model we've tried for cleaning up dictation. We ran 22 models through FoxSay's own prompts, and it was the only one that applied every spoken correction and left every ordinary sentence alone. It's a 3.1 GB download and works best on a Mac with 16 GB of memory. Qwen 2.5 1.5B is still the recommended one, because it's a third of the size</li>
 </ul>
 <h3>Improved</h3>
 <ul>
-<li>The model list in AI Models is complete now. It used to leave out newer OpenAI models, including the reasoning ones, and stopped after the first page when a provider had a long list. It also refreshes when you change the key, and you can still type a model ID yourself. Also contributed by Qteb</li>
-<li>Adding an AI provider without choosing a model now fills in the first one from its list. It used to save with no model at all, which most providers reject</li>
-<li>The setup assistant offers every speech model rather than five of them, and shows when the one you picked is loading and when it is ready</li>
+<li>The list of local AI models is down to three worth choosing between: Qwen 2.5 1.5B, Qwen3.5 4B and Gemma 4 E2B. If you have one of the others, it stays in your list marked as retired and keeps working</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+<li>FoxSay forgot your local AI models every time it restarted, so prompts and vocal corrections stopped working until you pressed Download again. They're remembered now, and the ones it lost track of come back by themselves</li>
+<li>Deleting a local AI model now frees the disk space. It used to leave the files behind</li>
+<li>Choosing tinyasr before its language pack was downloaded left you with no Download button. There is one now, next to the language menu</li>
 </ul>
             ]]></description>
             <enclosure
-                url="https://updates.skulkworks.dev/foxsay/FoxSay-2.3.0-17.dmg"
-                length="21801754"
+                url="https://updates.skulkworks.dev/foxsay/FoxSay-2.3.1-18.dmg"
+                length="21803221"
                 type="application/octet-stream"
-                sparkle:edSignature="QrSTadC1XYWdg0f6AJn9D7iyHQNX4XI5AdvuOorW9gliLa6JJEQtFncc4O34FtTIN/lIunv0iNjyVEk6ZRZCCg=="
+                sparkle:edSignature="ONEeFjUdcGvyZb2bRJT6tS0L7uStaTesEhiAGqybJlOQogCmyxSmrhoHOS3lyUl87S/6H5skCLHNNQbCzHejBw=="
             />
         </item>
     </channel>
