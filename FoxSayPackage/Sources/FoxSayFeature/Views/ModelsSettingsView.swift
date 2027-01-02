@@ -109,6 +109,9 @@ public struct ModelsSettingsView: View {
                         .controlSize(.small)
                 } else {
                     TinyASRLanguagePicker()
+                    if !modelManager.isPreloading && !modelManager.isModelReady {
+                        DownloadModelButton()
+                    }
                 }
             }
         }
@@ -245,6 +248,17 @@ struct TinyASRLanguagePicker: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue(bytes == 0 ? "Downloaded" : "")
         .help(pack.name)
+    }
+}
+
+/// Downloads the current model, or the pack for the current tinyasr language.
+private struct DownloadModelButton: View {
+    var body: some View {
+        Button("Download") {
+            Task { try? await ModelManager.shared.downloadCurrentModel() }
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.small)
     }
 }
 
@@ -417,7 +431,13 @@ struct ModelCardView: View {
             }
         } else if isCurrentModel && modelInfo.type == .tinyASR && modelManager.downloadError == nil {
             // The active model header can be offscreen when selecting this card.
-            TinyASRLanguagePicker()
+            HStack(spacing: 8) {
+                TinyASRLanguagePicker()
+                // The language shown may not have its pack yet.
+                if !modelManager.isModelReady {
+                    DownloadModelButton()
+                }
+            }
         } else if isCurrentModel && modelManager.isModelLoaded {
             Label("Ready", systemImage: "checkmark.circle.fill")
                 .font(.caption)
@@ -433,13 +453,7 @@ struct ModelCardView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else if isCurrentModel && !modelManager.isModelReady {
-            Button("Download") {
-                Task {
-                    try? await modelManager.downloadCurrentModel()
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
+            DownloadModelButton()
         } else {
             Image(systemName: "chevron.right")
                 .font(.caption)
