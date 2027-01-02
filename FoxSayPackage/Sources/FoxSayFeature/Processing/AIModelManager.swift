@@ -50,9 +50,9 @@ public class AIModelManager: ObservableObject {
 
     // MARK: - Computed Properties
 
-    /// Get the available models from the registry
+    /// The models to show in settings
     public var availableModels: [AIModel] {
-        AIModel.registry
+        AIModel.offered(downloaded: downloadedModelIds, selected: selectedModelId)
     }
 
     /// Whether the selected model is ready (downloaded)
@@ -96,37 +96,46 @@ public class AIModelManager: ObservableObject {
         downloadedModelIds.contains(modelId)
     }
 
-    /// Check if model files exist on disk
-    public nonisolated func modelExistsOnDisk(_ model: AIModel) -> Bool {
-        guard let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
-            return false
-        }
-
-        // Model path derived from HuggingFace ID
-        // mlx-swift-lm stores models in ~/Library/Caches/models/{org}/{model-name}/
-        let parts = model.huggingFaceId.split(separator: "/")
-        guard parts.count == 2 else { return false }
-
-        let modelPath = cachesDir
-            .appendingPathComponent("models")
-            .appendingPathComponent(String(parts[0]))
-            .appendingPathComponent(String(parts[1]))
-
-        let configPath = modelPath.appendingPathComponent("config.json")
-        return FileManager.default.fileExists(atPath: configPath.path)
+    /// The folder the hub downloader keeps a model in. Ask the library rather than
+    /// spelling the path out: it moved from ~/Library/Caches/models to the shared
+    /// Hugging Face cache in 2.0.0, and a hardcoded copy of the old path made every
+    /// model look deleted at the next launch.
+    nonisolated static func directory(of model: AIModel, in cache: HubCache = .default) -> URL? {
+        Repo.ID(rawValue: model.huggingFaceId).map { cache.repoDirectory(repo: $0, kind: .model) }
     }
 
-    /// Validate that downloaded models still exist on disk
-    private func validateDownloadedModels() async {
-        var validIds = Set<String>()
-        for id in downloadedModelIds {
-            if let model = AIModel.model(withId: id), modelExistsOnDisk(model) {
-                validIds.insert(id)
-            }
-        }
+    /// Check that a model's configuration and all its weights are on disk, so a
+    /// download that was cut short doesn't count.
+    nonisolated static func existsOnDisk(_ model: AIModel, in cache: HubCache = .default) -> Bool {
+        struct Index: Decodable { let weight_map: [String: String] }
+        let files = FileManager.default
+        guard let snapshots = directory(of: model, in: cache)?.appending(component: "snapshots"),
+              let revisions = try? files.contentsOfDirectory(at: snapshots, includingPropertiesForKeys: nil)
+        else { return false }
 
-        if validIds != downloadedModelIds {
-            downloadedModelIds = validIds
+        return revisions.contains { revision in
+            func has(_ name: String) -> Bool {
+                files.fileExists(atPath: revision.appending(path: name).path)
+            }
+            guard has("config.json") else { return false }
+            if let data = try? Data(contentsOf: revision.appending(component: "model.safetensors.index.json")),
+               let index = try? JSONDecoder().decode(Index.self, from: data) {
+                return Set(index.weight_map.values).allSatisfy(has)
+            }
+            let names = (try? files.contentsOfDirectory(atPath: revision.path)) ?? []
+            return names.contains { $0.hasSuffix(".safetensors") && has($0) }
+        }
+    }
+
+    /// Match the list of downloaded models to what is on disk. This also brings back
+    /// models that 2.0.0 to 2.3.0 downloaded and then lost track of.
+    private func validateDownloadedModels() async {
+        let onDisk = await Task.detached {
+            Set(AIModel.registry.filter { Self.existsOnDisk($0) }.map(\.id))
+        }.value
+
+        if onDisk != downloadedModelIds {
+            downloadedModelIds = onDisk
             saveDownloadedModelIds()
         }
     }
@@ -202,16 +211,8 @@ public class AIModelManager: ObservableObject {
         }
 
         // Remove from disk
-        if let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            let parts = model.huggingFaceId.split(separator: "/")
-            if parts.count == 2 {
-                let modelPath = cachesDir
-                    .appendingPathComponent("models")
-                    .appendingPathComponent(String(parts[0]))
-                    .appendingPathComponent(String(parts[1]))
-
-                try? FileManager.default.removeItem(at: modelPath)
-            }
+        if let directory = Self.directory(of: model) {
+            try? FileManager.default.removeItem(at: directory)
         }
 
         // Update state

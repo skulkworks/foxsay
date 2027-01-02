@@ -50,14 +50,25 @@ struct AIModelRegistryTests {
         #expect(recommended.first?.id == "qwen-1.5b-instruct")
     }
 
-    @Test("newest-generation models are present")
-    func newestGenerationPresent() {
-        // These need the qwen3_5 and gemma4 architectures, which only exist from
-        // mlx-swift-lm 3.31.4 onwards. Whether a given architecture is registered
-        // isn't introspectable at build time, so this can't verify loadability. It
-        // does catch the entries being dropped, e.g. by a careless dependency revert.
-        #expect(AIModel.model(withId: "qwen3.5-2b") != nil)
-        #expect(AIModel.model(withId: "gemma-4-e2b-instruct") != nil)
+    @Test("retired models are hidden unless someone still has one")
+    func retiredModels() {
+        let current = AIModel.offered(downloaded: [], selected: nil).map(\.id)
+        #expect(current == ["qwen-1.5b-instruct", "qwen3.5-4b", "gemma-4-e2b-instruct"])
+        #expect(AIModel.offered(downloaded: ["qwen3-1.7b"], selected: nil).map(\.id) == current + ["qwen3-1.7b"])
+        #expect(AIModel.offered(downloaded: [], selected: "phi-4-mini").map(\.id) == current + ["phi-4-mini"])
+    }
+
+    @Test("every model FoxSay has ever offered can still be loaded and deleted")
+    func neverRemoved() {
+        let released = [
+            "qwen-1.5b-instruct", "qwen3-1.7b", "lfm2-1.2b", "llama-3.2-1b-instruct", "gemma-3-1b-instruct",
+            "gemma-2-2b-instruct", "qwen-coder-1.5b-instruct", "qwen3.5-2b", "gemma-4-e2b-instruct",
+            "qwen3-4b-instruct", "qwen-coder-3b-instruct", "qwen-3b-instruct", "llama-3.2-3b-instruct",
+            "phi-4-mini", "mistral-nemo-12b",
+        ]
+        for id in released {
+            #expect(AIModel.model(withId: id) != nil, "\(id)")
+        }
     }
 }
 

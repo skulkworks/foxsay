@@ -1,41 +1,13 @@
 import SwiftUI
 
-/// Filter options for AI models
-enum AIModelFilter: String, CaseIterable, Identifiable {
-    case all = "All"
-    case fast = "Fast"
-    case balanced = "Balanced"
-    case general = "General"
-    case coding = "Coding"
-
-    var id: String { rawValue }
-    var title: String { rawValue }
-}
-
 /// AI Models settings view for managing local LLM models and remote providers
 public struct AIModelsSettingsView: View {
     @ObservedObject private var aiModelManager = AIModelManager.shared
     @ObservedObject private var providerManager = LLMProviderManager.shared
-    @State private var selectedFilter: AIModelFilter = .all
     @State private var editingProvider: RemoteProvider?
     @State private var showingAddProvider = false
 
     public init() {}
-
-    private var filteredModels: [AIModel] {
-        switch selectedFilter {
-        case .all:
-            return AIModel.registry
-        case .fast:
-            return AIModel.registry.filter { $0.sizeBytes < 1_500_000_000 }
-        case .balanced:
-            return AIModel.registry.filter { $0.sizeBytes >= 1_500_000_000 && $0.sizeBytes <= 2_000_000_000 }
-        case .general:
-            return AIModel.registry.filter { $0.capabilities.contains("general") }
-        case .coding:
-            return AIModel.registry.filter { $0.capabilities.contains("coding") }
-        }
-    }
 
     public var body: some View {
         ScrollView {
@@ -95,26 +67,13 @@ public struct AIModelsSettingsView: View {
 
     @ViewBuilder
     private var localModelsContent: some View {
-        Text("These models run locally using Apple Silicon's Neural Engine.")
+        Text("These models run on your Mac, using its GPU.")
             .font(.caption)
             .foregroundStyle(.secondary)
 
-        // Filters
-        HStack(spacing: 6) {
-            ForEach(AIModelFilter.allCases) { filter in
-                SettingsFilterPill(
-                    title: filter.title,
-                    isSelected: selectedFilter == filter
-                ) {
-                    selectedFilter = filter
-                }
-            }
-            Spacer()
-        }
-
         // Model Cards
         VStack(spacing: 10) {
-            ForEach(filteredModels) { model in
+            ForEach(aiModelManager.availableModels) { model in
                 AIModelCardView(model: model)
             }
         }
@@ -740,6 +699,9 @@ struct AIModelCardView: View {
                         if model.isRecommended {
                             ChipLabel(text: "Recommended", tinted: true)
                         }
+                        if model.isRetired {
+                            ChipLabel(text: "Retired")
+                        }
                         ForEach(model.capabilities, id: \.self) { capability in
                             ChipLabel(text: capability.capitalized)
                         }
@@ -753,7 +715,7 @@ struct AIModelCardView: View {
             }
 
             // Description
-            Text(model.description)
+            Text(model.isRetired ? "No longer offered to new users. It keeps working for you." : model.description)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)

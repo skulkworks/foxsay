@@ -9,6 +9,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
     public let sizeBytes: Int64
     public let capabilities: [String]
     public let isRecommended: Bool
+    /// No longer offered, but still works for anyone who has it.
+    public let isRetired: Bool
 
     public init(
         id: String,
@@ -17,7 +19,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
         huggingFaceId: String,
         sizeBytes: Int64,
         capabilities: [String],
-        isRecommended: Bool = false
+        isRecommended: Bool = false,
+        isRetired: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -26,6 +29,7 @@ public struct AIModel: Codable, Identifiable, Sendable {
         self.sizeBytes = sizeBytes
         self.capabilities = capabilities
         self.isRecommended = isRecommended
+        self.isRetired = isRetired
     }
 
     /// Format the size for display (e.g., "900 MB", "1.8 GB")
@@ -52,30 +56,51 @@ public struct AIModel: Codable, Identifiable, Sendable {
         return short
     }
 
-    /// Registry of available AI models for text transformation
+    /// Every AI model FoxSay knows how to run.
+    ///
+    /// Chosen by running the vocal-corrections and proofread prompts over 22 models in
+    /// January 2027. What matters most is leaving text alone when it contains no
+    /// correction, and published scores don't predict that, so test a new model on
+    /// FoxSay's own prompts before adding it.
+    ///
+    /// Retire an entry rather than deleting it. Without one, FoxSay can't load a model
+    /// somebody has downloaded and selected, or remove its files.
     public static let registry: [AIModel] = [
-        // Recommended. Chosen by benchmarking the vocal-corrections prompt across the
-        // sub-2GB models: this one applies corrections correctly while leaving text that
-        // contains no correction completely untouched, which is the failure mode that
-        // matters most for dictation.
         AIModel(
             id: "qwen-1.5b-instruct",
             name: "Qwen 2.5 1.5B Instruct",
-            description: "Fast, general-purpose model. Great for quick corrections.",
+            description: "Small and quick. Applies spoken corrections and leaves everything else alone.",
             huggingFaceId: "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
             sizeBytes: 900_000_000,
             capabilities: ["general", "coding"],
             isRecommended: true
         ),
+        AIModel(
+            id: "qwen3.5-4b",
+            name: "Qwen3.5 4B",
+            description: "Best quality. The most accurate with spoken corrections and proofreading. Best with 16 GB of memory.",
+            huggingFaceId: "mlx-community/Qwen3.5-4B-4bit",
+            sizeBytes: 3_060_000_000,
+            capabilities: ["general", "coding", "creative"]
+        ),
+        AIModel(
+            id: "gemma-4-e2b-instruct",
+            name: "Gemma 4 E2B",
+            description: "Strong at proofreading and rewriting, but may trim ordinary sentences. Best with 16 GB of memory.",
+            huggingFaceId: "mlx-community/gemma-4-e2b-it-4bit",
+            sizeBytes: 3_580_000_000,
+            capabilities: ["general", "creative"]
+        ),
 
-        // Fast models (< 1.5GB)
+        // Retired
         AIModel(
             id: "qwen3-1.7b",
             name: "Qwen3 1.7B",
             description: "Alibaba's latest small model. Fast, with excellent instruction following.",
             huggingFaceId: "Qwen/Qwen3-1.7B-MLX-4bit",
             sizeBytes: 914_000_000,
-            capabilities: ["general", "coding"]
+            capabilities: ["general", "coding"],
+            isRetired: true
         ),
         AIModel(
             id: "lfm2-1.2b",
@@ -83,7 +108,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Liquid AI's on-device model. Extremely fast responses.",
             huggingFaceId: "mlx-community/LFM2-1.2B-4bit",
             sizeBytes: 660_000_000,
-            capabilities: ["general"]
+            capabilities: ["general"],
+            isRetired: true
         ),
         AIModel(
             id: "llama-3.2-1b-instruct",
@@ -91,7 +117,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Meta's tiny model. Fastest Llama for quick corrections.",
             huggingFaceId: "mlx-community/Llama-3.2-1B-Instruct-4bit",
             sizeBytes: 710_000_000,
-            capabilities: ["general"]
+            capabilities: ["general"],
+            isRetired: true
         ),
         AIModel(
             id: "gemma-3-1b-instruct",
@@ -99,7 +126,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Google's latest compact model. Tiny but slower inference.",
             huggingFaceId: "mlx-community/gemma-3-1b-it-4bit",
             sizeBytes: 733_000_000,
-            capabilities: ["general"]
+            capabilities: ["general"],
+            isRetired: true
         ),
         AIModel(
             id: "gemma-2-2b-instruct",
@@ -107,7 +135,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Google's compact model. Fast and memory efficient.",
             huggingFaceId: "mlx-community/gemma-2-2b-it-4bit",
             sizeBytes: 1_400_000_000,
-            capabilities: ["general"]
+            capabilities: ["general"],
+            isRetired: true
         ),
         AIModel(
             id: "qwen-coder-1.5b-instruct",
@@ -115,25 +144,17 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Fast, instruction-following model. Best for precise text tasks.",
             huggingFaceId: "mlx-community/Qwen2.5-Coder-1.5B-Instruct-4bit",
             sizeBytes: 900_000_000,
-            capabilities: ["coding", "general"]
+            capabilities: ["coding", "general"],
+            isRetired: true
         ),
-
-        // Balanced models (1.5-2.5GB)
         AIModel(
             id: "qwen3.5-2b",
             name: "Qwen3.5 2B",
             description: "Newest Qwen generation. Top quality for its size, 200+ languages.",
             huggingFaceId: "mlx-community/Qwen3.5-2B-4bit",
             sizeBytes: 1_750_000_000,
-            capabilities: ["general", "coding", "creative"]
-        ),
-        AIModel(
-            id: "gemma-4-e2b-instruct",
-            name: "Gemma 4 E2B",
-            description: "Google's newest edge model. Great quality, needs more memory.",
-            huggingFaceId: "mlx-community/gemma-4-e2b-it-4bit",
-            sizeBytes: 3_580_000_000,
-            capabilities: ["general", "creative"]
+            capabilities: ["general", "coding", "creative"],
+            isRetired: true
         ),
         AIModel(
             id: "qwen3-4b-instruct",
@@ -141,7 +162,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Alibaba's latest 4B model. Best small model quality with dual-mode reasoning.",
             huggingFaceId: "mlx-community/Qwen3-4B-Instruct-2507-4bit",
             sizeBytes: 2_260_000_000,
-            capabilities: ["general", "coding", "creative"]
+            capabilities: ["general", "coding", "creative"],
+            isRetired: true
         ),
         AIModel(
             id: "qwen-coder-3b-instruct",
@@ -149,7 +171,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Larger coder model. Better instruction following.",
             huggingFaceId: "mlx-community/Qwen2.5-Coder-3B-Instruct-4bit",
             sizeBytes: 1_800_000_000,
-            capabilities: ["coding", "general", "creative"]
+            capabilities: ["coding", "general", "creative"],
+            isRetired: true
         ),
         AIModel(
             id: "qwen-3b-instruct",
@@ -157,7 +180,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Balanced performance and quality for most use cases.",
             huggingFaceId: "mlx-community/Qwen2.5-3B-Instruct-4bit",
             sizeBytes: 1_800_000_000,
-            capabilities: ["general", "coding", "creative"]
+            capabilities: ["general", "coding", "creative"],
+            isRetired: true
         ),
         AIModel(
             id: "llama-3.2-3b-instruct",
@@ -165,7 +189,8 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Meta's latest small model. Good general performance.",
             huggingFaceId: "mlx-community/Llama-3.2-3B-Instruct-4bit",
             sizeBytes: 1_900_000_000,
-            capabilities: ["general", "coding"]
+            capabilities: ["general", "coding"],
+            isRetired: true
         ),
         AIModel(
             id: "phi-4-mini",
@@ -173,19 +198,24 @@ public struct AIModel: Codable, Identifiable, Sendable {
             description: "Microsoft's latest small model. Excellent reasoning.",
             huggingFaceId: "mlx-community/phi-4-mini-instruct-4bit",
             sizeBytes: 2_300_000_000,
-            capabilities: ["general", "coding", "creative"]
+            capabilities: ["general", "coding", "creative"],
+            isRetired: true
         ),
-
-        // Larger models (> 2.5GB) - Better quality, slower
         AIModel(
             id: "mistral-nemo-12b",
             name: "Mistral NeMo 12B",
             description: "High quality model. Best results, requires more memory.",
             huggingFaceId: "mlx-community/Mistral-Nemo-Instruct-2407-4bit",
             sizeBytes: 7_000_000_000,
-            capabilities: ["general", "coding", "creative"]
+            capabilities: ["general", "coding", "creative"],
+            isRetired: true
         ),
     ]
+
+    /// The models to offer: the current ones, plus any retired one still in use.
+    static func offered(downloaded: Set<String>, selected: String?) -> [AIModel] {
+        registry.filter { !$0.isRetired || downloaded.contains($0.id) || $0.id == selected }
+    }
 
     /// Get an AI model by its ID
     public static func model(withId id: String) -> AIModel? {

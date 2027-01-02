@@ -18,7 +18,7 @@ A macOS mac app for on-device speech-to-text dictation, built for developers and
 - **Voice modes** for context-aware dictation for Markdown
 - **Three studio meters** (LED Meter, Analyzer and Waveform) for a more interactive experience when dictating
 - **Vocal Corrections** to clean up spoken self-corrections and false starts with AI
-- **LLM-powered text modifications** using local AI models (Qwen, Gemma, Llama, Phi, Mistral) via Apple MLX, or remote models via API (BYOK)
+- **LLM-powered text modifications** using local AI models (Qwen, Gemma) via Apple MLX, or remote models via API (BYOK)
 - **Automatic text injection** into the frontmost app via paste
 - **Prompts** preset prompts provided to enhance your text, or create your own
 - **Application overrides** to allow you to configure the prompt and model for specific applications
@@ -73,7 +73,7 @@ Microphone → AVAudioEngine (16kHz mono) → TranscriptionEngine → Correction
    - **Mode detection** - identifies voice mode triggers (e.g. saying "markdown" activates Markdown mode)
    - **Pre-processing** - converts spoken commands to symbols ("hash hash" to "##", "bold on/off" to "**", etc.)
    - **Spoken punctuation** - optionally converts spoken punctuation words to marks ("comma" to ",", "quote"/"unquote" to `"`)
-   - **LLM/rule-based correction** - optionally applies Qwen2.5-Coder-1.5B for context-aware cleanup, with rule-based fallback
+   - **LLM/rule-based correction** - optionally applies a local or remote AI model for context-aware cleanup, with rule-based fallback
    - **Post-processing** - collapses consecutive symbols, trims whitespace
 
 4. **Text injection**: `TextInjector` copies the result to the pasteboard and simulates Cmd+V via `CGEvent` to paste into the frontmost app.
@@ -140,7 +140,7 @@ The speed and accuracy dots in the catalog are qualitative estimates.
 
 **LLM Text Modifications (MLX)**
 - All AI models run on Metal GPU via Apple MLX framework
-- Available models include Qwen, Gemma, Llama, Phi, and Mistral (ranging from 1B to 12B parameters)
+- Available models are Qwen 2.5 1.5B, Qwen3.5 4B and Gemma 4 E2B
 - 4-bit quantization reduces memory footprint while maintaining quality
 - Unified memory architecture enables efficient CPU-GPU data sharing
 
@@ -166,7 +166,7 @@ Parakeet is the default and recommended engine. It uses NVIDIA's Parakeet models
 
 When enabled, FoxSay runs a local LLM for post-transcription corrections:
 
-- **Models**: Choose from multiple models (Qwen, Gemma, Llama, Phi, Mistral) ranging from 1B to 12B parameters
+- **Models**: A small default and two larger ones, chosen by testing 22 models on FoxSay's own prompts
 - **Framework**: Apple MLX via `mlx-swift-lm` with Metal GPU acceleration
 - **Quantization**: All models use 4-bit quantization for reduced memory footprint
 - **Purpose**: Context-aware corrections using mode-specific prompts (e.g. fixing code syntax in JavaScript mode)
@@ -174,21 +174,11 @@ When enabled, FoxSay runs a local LLM for post-transcription corrections:
 Available AI models:
 | Model | Size | Notes |
 |-------|------|-------|
-| LFM2 1.2B | 660 MB | Liquid AI's on-device model, extremely fast |
-| Llama 3.2 1B Instruct | 710 MB | Meta's tiny model, fastest Llama |
-| Gemma 3 1B Instruct | 733 MB | Google's compact model |
-| Qwen 2.5 1.5B Instruct | 900 MB | Fast, general-purpose |
-| Qwen 2.5 Coder 1.5B | 900 MB | Optimized for code |
-| Qwen3 1.7B | 914 MB | Current Qwen generation, fast |
-| Gemma 2 2B Instruct | 1.4 GB | Memory efficient |
-| Qwen3.5 2B | 1.8 GB | Newest Qwen generation, 200+ languages |
-| Qwen 2.5 3B Instruct | 1.8 GB | Balanced performance |
-| Qwen 2.5 Coder 3B | 1.8 GB | Better code handling |
-| Llama 3.2 3B Instruct | 1.9 GB | Meta's small model |
-| Qwen3 4B Instruct | 2.3 GB | Updated instruct, dual-mode reasoning |
-| Phi 4 Mini (3.8B) | 2.3 GB | Excellent reasoning |
-| Gemma 4 E2B | 3.6 GB | Google's newest edge model |
-| Mistral NeMo 12B | 7.0 GB | Highest quality |
+| Qwen 2.5 1.5B Instruct | 900 MB | Recommended: small and quick |
+| Qwen3.5 4B | 3.1 GB | Best quality, best with 16 GB of memory |
+| Gemma 4 E2B | 3.6 GB | Strong at proofreading and rewriting, best with 16 GB of memory |
+
+Models offered by earlier versions are marked as retired in `AIModel.registry`. They stay hidden unless you have one, and keep working if you do.
 
 ### Voice Modes
 
