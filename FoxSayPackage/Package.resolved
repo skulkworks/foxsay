@@ -1,5 +1,5 @@
 {
-  "originHash" : "a7c307f15a3ca9068a23af4cc618786a75c74dd80eedbb1d9a6bbb3f9564abed",
+  "originHash" : "2433213cf4abff3d8493eebcb8338e8a087b5dc3afb1caa151b14b542e39697c",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -157,7 +157,7 @@
     {
       "identity" : "tinyasrswift",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/cayde-6/TinyASRSwift.git",
+      "location" : "https://github.com/skulkworks/TinyASRSwift.git",
       "state" : {
         "revision" : "706a0c8591e524e80a542babc6b07658ccfcd8cb",
         "version" : "0.3.0"
