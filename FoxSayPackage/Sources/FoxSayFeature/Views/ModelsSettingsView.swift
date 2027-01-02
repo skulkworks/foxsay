@@ -18,7 +18,7 @@ public struct ModelsSettingsView: View {
         case .english:
             return ModelRegistry.allModels.filter { $0.languageSupport == .englishOnly }
         case .multilingual:
-            return ModelRegistry.allModels.filter { $0.languageSupport == .multilingual }
+            return ModelRegistry.filter(languageSupport: .multilingual)
         }
     }
 
@@ -33,6 +33,12 @@ public struct ModelsSettingsView: View {
                 // Active model indicator
                 if let modelInfo = ModelRegistry.info(for: modelManager.currentModelType) {
                     activeModelIndicator(modelInfo)
+                    if let error = modelManager.downloadError {
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(Color.statusError)
+                            .textSelection(.enabled)
+                    }
                 }
 
                 // Filters
@@ -52,6 +58,7 @@ public struct ModelsSettingsView: View {
                 VStack(spacing: 10) {
                     ForEach(filteredModels) { modelInfo in
                         ModelCardView(modelInfo: modelInfo)
+                            .disabled(modelManager.isDownloading && modelManager.currentModelType != modelInfo.type)
                     }
                 }
 
@@ -79,7 +86,9 @@ public struct ModelsSettingsView: View {
                     Text(modelInfo.displayName)
                         .font(.headline)
 
-                    if modelManager.isPreloading {
+                    if modelManager.isDownloading {
+                        StatusCaption(text: "Downloading", color: .accentColor)
+                    } else if modelManager.isPreloading {
                         ProgressView()
                             .controlSize(.small)
                     } else if modelManager.isModelLoaded {
@@ -91,6 +100,17 @@ public struct ModelsSettingsView: View {
             }
 
             Spacer()
+            if modelInfo.type == .tinyASR {
+                if modelManager.isDownloading {
+                    ProgressView(value: modelManager.downloadProgress)
+                        .progressViewStyle(.linear)
+                        .frame(maxWidth: 80)
+                    Button("Cancel") { modelManager.cancelDownload() }
+                        .controlSize(.small)
+                } else {
+                    TinyASRLanguagePicker()
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
@@ -127,6 +147,104 @@ public struct ModelsSettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
+    }
+}
+
+/// Shared by setup and settings. Opening the list never starts a download.
+struct TinyASRLanguagePicker: View {
+    @ObservedObject private var manager = ModelManager.shared
+    @State private var showingLanguages = false
+    @State private var search = ""
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        Button {
+            search = ""
+            showingLanguages = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "globe")
+                Text(manager.tinyASRLanguage.title).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(manager.isDownloading || manager.isPreloading)
+        .help("Choose a dictation language and download its pack if needed")
+        .accessibilityLabel("Dictation language")
+        .accessibilityValue(manager.tinyASRLanguage.title)
+        .popover(isPresented: $showingLanguages) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Dictation language").font(.headline)
+                TextField("Search by language or code", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($searching)
+                let matches = TinyASRLanguage.search(search)
+                if matches.isEmpty {
+                    ContentUnavailableView.search(text: search)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(matches) { language in
+                                row(language)
+                            }
+                        }
+                    }
+                    .id(search)
+                }
+                Text("Choose a language to download its pack. All packs share one speech detector.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(width: 350, height: 390)
+            .onAppear { searching = true }
+        }
+    }
+
+    private func row(_ language: TinyASRLanguage) -> some View {
+        let directory = ModelManager.modelsDirectory.appending(component: ModelType.tinyASR.rawValue)
+        let pack = language.pack(in: directory)
+        let bytes = pack.files
+            .filter { !$0.hasExpectedSize(in: directory) }.reduce(Int64(0)) { $0 + $1.downloadSize }
+        let selected = manager.tinyASRLanguage == language
+
+        return Button {
+            showingLanguages = false
+            Task { await manager.selectTinyASRLanguage(language) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(Color.accentColor)
+                    .opacity(selected ? 1 : 0)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(language.title).lineLimit(1)
+                    Text("\(language.nativeName) · \(language.id)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if bytes > 0 {
+                    Label(bytes.formatted(.byteCount(style: .file)), systemImage: "arrow.down.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.statusOK)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(6)
+            .background(selected ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(bytes == 0 ? "Downloaded" : "")
+        .help(pack.name)
     }
 }
 
@@ -203,7 +321,11 @@ struct ModelCardView: View {
 
                     Spacer()
 
-                    metricValue(modelInfo.formattedSize, label: "Size")
+                    if modelInfo.type == .tinyASR {
+                        metricValue("30–40 MB", label: "Per pack")
+                    } else {
+                        metricValue(modelInfo.formattedSize, label: "Size")
+                    }
                     metricValue(modelInfo.languageSupport.rawValue, label: "Languages")
                 }
             }
@@ -228,6 +350,8 @@ struct ModelCardView: View {
             return "character.bubble"
         case .nemotronStreaming:
             return "text.cursor"
+        case .tinyASR:
+            return "cpu"
         }
     }
 
@@ -270,11 +394,7 @@ struct ModelCardView: View {
                     }
                 }
 
-                // No room for a labelled button in this column, so the familiar
-                // stop glyph. What is already fetched survives and the next
-                // attempt resumes from it. The tappable area is padded well past
-                // the glyph — at 14pt it is otherwise a target you can miss by
-                // a few pixels and hit the card behind it instead.
+                // Pad the stop glyph so a near miss doesn't select the card.
                 Button {
                     modelManager.cancelDownload()
                 } label: {
@@ -295,11 +415,19 @@ struct ModelCardView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        } else if isCurrentModel && modelInfo.type == .tinyASR && modelManager.downloadError == nil {
+            // The active model header can be offscreen when selecting this card.
+            TinyASRLanguagePicker()
         } else if isCurrentModel && modelManager.isModelLoaded {
             Label("Ready", systemImage: "checkmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(Color.statusOK)
                 .labelStyle(.titleAndIcon)
+        } else if isCurrentModel && modelManager.isModelReady && modelManager.downloadError != nil {
+            Button("Retry") {
+                Task { await modelManager.preloadCurrentModel() }
+            }
+            .controlSize(.small)
         } else if isCurrentModel && modelManager.isModelReady {
             Label("Downloaded", systemImage: "checkmark.circle")
                 .font(.caption)

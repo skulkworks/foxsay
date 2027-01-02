@@ -27,8 +27,6 @@ public struct SetupWizardView: View {
     }
 
     @State private var currentStep: SetupStep = .welcome
-    @State private var isDownloading = false
-    @State private var downloadError: String?
     @State private var refreshTrigger = false  // Used to force view refresh
 
     public init() {}
@@ -65,6 +63,7 @@ public struct SetupWizardView: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .disabled(isNextDisabled)
                 }
 
                 Spacer()
@@ -236,79 +235,38 @@ public struct SetupWizardView: View {
         VStack(spacing: 18) {
             stepGlyph("arrow.down.circle")
 
-            Text("Download Speech Model")
+            Text("Choose a Speech Model")
                 .font(.title2)
                 .fontWeight(.semibold)
 
-            Text("FoxSay transcribes locally. Choose a model and download it.")
+            Text("Choose a model for on-device dictation.")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
             VStack(spacing: 10) {
-                // Model picker
                 Menu {
-                    Button {
-                        Task { await engineManager.selectModel(.parakeetV2) }
-                    } label: {
-                        HStack {
-                            Text("Parakeet V2 (English)")
-                            if engineManager.currentModelType == .parakeetV2 {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    Button {
-                        Task { await engineManager.selectModel(.parakeetV3) }
-                    } label: {
-                        HStack {
-                            Text("Parakeet V3 (Multilingual)")
-                            if engineManager.currentModelType == .parakeetV3 {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    Divider()
-                    Button {
-                        Task { await engineManager.selectModel(.whisperBase) }
-                    } label: {
-                        HStack {
-                            Text("Whisper Base")
-                            if engineManager.currentModelType == .whisperBase {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    Button {
-                        Task { await engineManager.selectModel(.whisperSmall) }
-                    } label: {
-                        HStack {
-                            Text("Whisper Small")
-                            if engineManager.currentModelType == .whisperSmall {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    Button {
-                        Task { await engineManager.selectModel(.whisperLargeTurbo) }
-                    } label: {
-                        HStack {
-                            Text("Whisper Large Turbo")
-                            if engineManager.currentModelType == .whisperLargeTurbo {
-                                Spacer()
-                                Image(systemName: "checkmark")
+                    ForEach(ModelRegistry.allModels) { info in
+                        Button {
+                            Task { await engineManager.selectModel(info.type) }
+                        } label: {
+                            if info.type == engineManager.currentModelType {
+                                Label(pickerLabel(info.type), systemImage: "checkmark")
+                            } else {
+                                Text(pickerLabel(info.type))
                             }
                         }
                     }
                 } label: {
-                    StyledMenuLabel(modelPickerLabel)
+                    StyledMenuLabel(pickerLabel(engineManager.currentModelType))
                 }
                 .buttonStyle(.plain)
-                .frame(width: 240)
+                .frame(width: 260)
+                .disabled(engineManager.isDownloading)
+
+                if engineManager.currentModelType == .tinyASR {
+                    TinyASRLanguagePicker()
+                }
 
                 Text(engineManager.currentModelType.description)
                     .font(.caption)
@@ -316,7 +274,7 @@ public struct SetupWizardView: View {
                     .multilineTextAlignment(.center)
                     .frame(height: 32)
 
-                if isDownloading {
+                if engineManager.isDownloading {
                     ProgressView(value: engineManager.downloadProgress)
                         .progressViewStyle(.linear)
                         .frame(width: 200)
@@ -338,7 +296,13 @@ public struct SetupWizardView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                } else if let error = downloadError {
+                } else if engineManager.isPreloading {
+                    ProgressView("Loading…")
+                        .controlSize(.small)
+                } else if engineManager.isModelLoaded {
+                    Label("Ready", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Color.statusOK)
+                } else if let error = engineManager.downloadError {
                     Text(error)
                         .font(.caption)
                         .foregroundStyle(Color.statusError)
@@ -400,17 +364,14 @@ public struct SetupWizardView: View {
         case .accessibility:
             return HotkeyManager.checkAccessibilityPermission() ? "Continue" : "Skip"
         case .modelDownload:
-            return "Skip"
+            return engineManager.isModelReady ? "Continue" : "Skip"
         case .complete:
             return "Get Started"
         }
     }
 
     private var isNextDisabled: Bool {
-        if currentStep == .modelDownload && isDownloading {
-            return true
-        }
-        return false
+        currentStep == .modelDownload && (engineManager.isDownloading || engineManager.isPreloading)
     }
 
     private func handleNextAction() {
@@ -443,43 +404,27 @@ public struct SetupWizardView: View {
         }
     }
 
-    private var modelPickerLabel: String {
-        switch engineManager.currentModelType {
+    private func pickerLabel(_ type: ModelType) -> String {
+        switch type {
         case .parakeetV2: return "Parakeet V2 (English)"
         case .parakeetV3: return "Parakeet V3 (Multilingual)"
         case .parakeetTdtCtc110m: return "Parakeet 110M (English)"
         case .parakeetJa: return "Parakeet (Japanese)"
-        case .whisperBase, .whisperKit: return "Whisper Base"
-        case .whisperSmall: return "Whisper Small"
-        case .whisperLargeTurbo: return "Whisper Large Turbo"
-        case .whisperTiny: return "Whisper Tiny"
         case .nemotronStreaming: return "Nemotron Streaming (Live)"
+        default: return type.displayName
         }
     }
 
     private func startDownload() {
-        isDownloading = true
-        downloadError = nil
-
         Task {
             do {
                 try await engineManager.downloadCurrentModel()
-                await MainActor.run {
-                    isDownloading = false
-                    // Auto-advance to complete step
+                if engineManager.downloadError == nil {
                     currentStep = .complete
                 }
-            } catch is CancellationError {
-                // Stopped on purpose. Stay on this step with the Download button
-                // back, rather than advancing as though the model were ready.
-                await MainActor.run {
-                    isDownloading = false
-                }
             } catch {
-                await MainActor.run {
-                    isDownloading = false
-                    downloadError = error.localizedDescription
-                }
+                // Stay on the model step. The manager publishes any download
+                // error and lets the user retry or choose another language.
             }
         }
     }

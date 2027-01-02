@@ -13,7 +13,7 @@ A macOS mac app for on-device speech-to-text dictation, built for developers and
 
 ## Features
 
-- **On-device transcription** using NVIDIA Parakeet (via FluidAudio) or OpenAI Whisper (via WhisperKit)
+- **On-device transcription** using NVIDIA Parakeet (via FluidAudio), OpenAI Whisper (via WhisperKit) or tinyasr
 - **Hold-to-talk hotkey** with configurable modifier keys and activation modes (hold, toggle, double-tap)
 - **Voice modes** for context-aware dictation for Markdown
 - **Three studio meters** (LED Meter, Analyzer and Waveform) for a more interactive experience when dictating
@@ -80,18 +80,49 @@ Microphone → AVAudioEngine (16kHz mono) → TranscriptionEngine → Correction
 
 ### Transcription Engines
 
-FoxSay uses a protocol-based engine system (`TranscriptionEngine`) with two implementations:
+The following engines implement `TranscriptionEngine`.
 
 | Engine | Library | Models | Size |
 |--------|---------|--------|------|
 | **Parakeet** | FluidAudio | TDT-CTC 110M (English), V2 (English), V3 (25 languages), Japanese | 230-620 MB |
 | **Whisper** | WhisperKit | tiny, base, small, large-turbo | 39-809 MB |
+| **tinyasr** | TinyASRSwift | 75 languages with dialect and script options | 30–40 MB per pack |
 
 `ModelManager` handles engine selection, model downloads, and routing transcription requests to the active engine. Models are stored in `~/Library/Application Support/`.
 
-### Apple Silicon Acceleration
+### tinyasr
 
-All transcription engines are optimized to fully utilize Apple Silicon hardware acceleration:
+Choose **tinyasr** in the setup assistant or **Speech Models**, then search for
+a language by name or code. Selecting a language downloads its pack and, on
+first use, the shared Silero voice detector (about 2 MB). The initial
+language follows your Mac, or English if tinyasr doesn't support it. Launching FoxSay or opening the picker starts no downloads.
+
+The 38 [language packs](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)
+cover 75 languages with 94 choices including dialects and writing systems.
+FoxSay remembers your language and reuses compatible packs. For example, German
+and French share a pack, so you can switch between them offline after one download.
+
+[tinyasr](https://github.com/dkaraush/tinyasr) transcribes on device when you
+stop recording. Any remote post-processing configured in FoxSay still applies
+to the transcript. `TinyASRDownload.swift` and `TinyASRLanguage.swift` pin the
+model revision and SHA-256 digests. Cancelling keeps verified files in
+`~/Library/Application Support/FoxSay/Models/tinyasr-en-ru-uk`. A retry restarts
+the interrupted file.
+
+To test offline dictation, download the Russian pack in FoxSay and run the
+following from the repository root with Xcode and the macOS Milena voice.
+
+```bash
+mkdir -p build
+say -v Milena --data-format=LEF32@16000 -o build/ru.caf "Сегодня хорошая погода."
+(cd FoxSayPackage && TEST_RUNNER_FOXSAY_ASR_TEST_AUDIO="$PWD/../build/ru.caf" \
+  xcodebuild -scheme FoxSayFeature -destination 'platform=macOS,arch=arm64' test)
+```
+
+Omit `TEST_RUNNER_FOXSAY_ASR_TEST_AUDIO` for the regular suite without model files.
+The speed and accuracy dots in the catalog are qualitative estimates.
+
+### Apple Silicon Acceleration
 
 **Parakeet (FluidAudio)**
 - All inference runs on Apple Neural Engine (ANE) via CoreML
@@ -238,6 +269,9 @@ FoxSayPackage/                   # Swift package with all feature code
       TranscriptionEngine.swift  # Protocol definition
       ParakeetEngine.swift       # FluidAudio / Parakeet TDT
       WhisperKitEngine.swift     # WhisperKit / Whisper
+      TinyASREngine.swift        # tinyasr dictation
+      TinyASRDownload.swift      # Pack and voice detector downloads
+      TinyASRLanguage.swift      # Language codes and shared tinyasr packs
       EngineManager.swift        # Model selection and routing
     Processing/
       CorrectionPipeline.swift   # Multi-stage text processing
@@ -270,6 +304,7 @@ FoxSayPackage/                   # Swift package with all feature code
 |---------|--------|---------|
 | WhisperKit | `argmaxinc/WhisperKit` (v0.12.0+) | Whisper speech recognition |
 | FluidAudio | `FluidInference/FluidAudio` (v0.15.5+) | Parakeet speech recognition |
+| TinyASRSwift | `skulkworks/TinyASRSwift` (0.3.0) | Native tinyasr runtime |
 | mlx-swift-lm | `ml-explore/mlx-swift-lm` (v3.31.4+) | Local LLM inference via Apple MLX |
 | swift-huggingface | `huggingface/swift-huggingface` (v0.9.0+) | Hugging Face Hub client for model downloads |
 | swift-transformers | `huggingface/swift-transformers` (v1.1.6+) | Tokenizers |

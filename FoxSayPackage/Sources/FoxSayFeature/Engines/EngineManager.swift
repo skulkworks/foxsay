@@ -6,6 +6,7 @@ public class ModelManager: ObservableObject {
     public static let shared = ModelManager()
 
     @Published public private(set) var currentModelType: ModelType
+    @Published private(set) var tinyASRLanguage = TinyASRLanguage.saved()
     @Published public private(set) var isDownloading = false
     @Published public private(set) var downloadProgress: Double = 0
     @Published public private(set) var downloadError: String?
@@ -42,6 +43,8 @@ public class ModelManager: ObservableObject {
         // Streaming
         models[.nemotronStreaming] = NemotronStreamingEngine()
 
+        models[.tinyASR] = TinyASREngine(language: tinyASRLanguage)
+
         // Check initial model state and preload if ready
         Task {
             // Before deciding what is downloaded, let each model claim anything an
@@ -51,11 +54,10 @@ public class ModelManager: ObservableObject {
                 await model.adoptLegacyDownload()
             }
 
-            await refreshModelReadyState()
-            await refreshReclaimableStorage()
-            if isModelReady {
-                await preloadCurrentModel()
+            if !isPreloading && !isModelLoaded && !isDownloading {
+                await prepareSelection()
             }
+            await refreshReclaimableStorage()
         }
     }
 
@@ -74,13 +76,51 @@ public class ModelManager: ObservableObject {
 
     /// Select a different model
     public func selectModel(_ type: ModelType) async {
+        guard !isDownloading, type != currentModelType || (!isPreloading && !isModelLoaded) else { return }
+        let previous = currentModel as? TinyASREngine
         currentModelType = type
         UserDefaults.standard.set(type.rawValue, forKey: "selectedModel")
-        isModelLoaded = false  // Reset - new model needs preloading
-        await refreshModelReadyState()
-        if isModelReady {
-            await preloadCurrentModel()
+        downloadError = nil
+        isModelReady = false
+        isModelLoaded = false
+        await prepareSelection(unloading: previous)
+    }
+
+    /// Only an explicit language choice starts a download. Restoring settings
+    /// at launch and selecting the tinyasr card must leave the network idle.
+    func selectTinyASRLanguage(_ language: TinyASRLanguage) async {
+        guard currentModelType == .tinyASR, !isDownloading, !isPreloading,
+              let previous = currentModel as? TinyASREngine else { return }
+        tinyASRLanguage = language
+        UserDefaults.standard.set(language.id, forKey: TinyASRLanguage.defaultsKey)
+        downloadError = nil
+
+        if isModelLoaded, previous.pack.codes.contains(language.id) {
+            await previous.useLanguage(language)
+            return
         }
+
+        models[.tinyASR] = TinyASREngine(language: language)
+        isModelReady = false
+        isModelLoaded = false
+        await prepareSelection(unloading: previous)
+        guard currentModelType == .tinyASR, tinyASRLanguage == language, !isModelReady else { return }
+        // The shared download path publishes errors, cancellation and progress
+        // to both the setup assistant and the Speech Models pane.
+        try? await downloadCurrentModel()
+    }
+
+    /// File checks can take a moment on large models. Keep the download
+    /// button hidden until we've established that files are missing.
+    private func prepareSelection(unloading previous: TinyASREngine? = nil) async {
+        let type = currentModelType
+        isPreloading = true
+        await previous?.unload()
+        guard currentModelType == type else { return }
+        await refreshModelReadyState()
+        guard currentModelType == type else { return }
+        isPreloading = false
+        if isModelReady { await preloadCurrentModel() }
     }
 
     // MARK: - Backward Compatibility
@@ -106,25 +146,33 @@ public class ModelManager: ObservableObject {
             isModelLoaded = false
             return
         }
-        isModelReady = await model.isModelDownloaded
+        let type = currentModelType
+        let ready = await model.isModelDownloaded
+        guard currentModelType == type else { return }
+        isModelReady = ready
+        if !ready { isModelLoaded = false }
     }
 
     /// Preload the current model into memory
     public func preloadCurrentModel() async {
         guard let model = currentModel else { return }
         guard isModelReady else { return }
-        guard !isModelLoaded else { return }  // Already preloaded
+        guard !isModelLoaded, !isPreloading else { return }
 
+        let type = currentModelType
+        downloadError = nil
         isPreloading = true
         print("FoxSay: Starting model preload...")
 
         do {
             try await model.preload()
+            guard currentModelType == type else { return }
             isModelLoaded = true
             print("FoxSay: Model preload complete")
         } catch {
+            guard currentModelType == type else { return }
             print("FoxSay: Model preload failed: \(error)")
-            // Non-fatal - will load on first use
+            if model is TinyASREngine { downloadError = error.localizedDescription }
         }
 
         isPreloading = false
@@ -137,6 +185,7 @@ public class ModelManager: ObservableObject {
 
     /// Download the model for the current selection
     public func downloadCurrentModel() async throws {
+        guard !isDownloading, !isPreloading else { throw CancellationError() }
         guard let model = currentModel else {
             throw TranscriptionError.engineNotAvailable
         }
@@ -168,14 +217,13 @@ public class ModelManager: ObservableObject {
             try await download.value
 
             downloadProgress = 1.0
-            isDownloading = false
             await refreshModelReadyState()
+            isDownloading = false
 
             // Preload the model after download
             await preloadCurrentModel()
         } catch is CancellationError {
-            // The user stopped it. Nothing to report as an error, and the bytes
-            // already fetched stay on disk for the next attempt to resume from.
+            // The user stopped it. Nothing to report as an error.
             // Still rethrown, so a caller doesn't mistake a stopped download for
             // a finished one and move on to whatever comes after it.
             isDownloading = false
@@ -190,10 +238,7 @@ public class ModelManager: ObservableObject {
     }
 
     /// Stop a running download.
-    ///
-    /// What has already been fetched is kept: both download stacks write to a
-    /// partial file beside the destination and resume from it, so downloading
-    /// again picks up roughly where this left off rather than starting over.
+    /// Completed, verified files can be reused on the next attempt.
     public func cancelDownload() {
         downloadTask?.cancel()
     }

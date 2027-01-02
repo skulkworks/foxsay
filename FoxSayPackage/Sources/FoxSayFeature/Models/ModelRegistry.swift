@@ -17,6 +17,7 @@ public struct TranscriptionModelInfo: Identifiable, Sendable {
         case englishOnly = "English"
         case multilingual = "25 Languages"
         case japanese = "Japanese"
+        case tinyASR = "75 Languages"
     }
 
     public enum ModelBadge: String, CaseIterable, Sendable {
@@ -67,6 +68,19 @@ public struct ModelRegistry {
             sizeBytes: 480_000_000,
             languageSupport: .multilingual,
             badges: [.multilingual, .mostAccurate]
+        ),
+
+        TranscriptionModelInfo(
+            id: ModelType.tinyASR.rawValue,
+            type: .tinyASR,
+            displayName: ModelType.tinyASR.displayName,
+            version: "INT4",
+            description: "Choose a language to download its pack. Languages in the same pack share a single download.",
+            accuracyRating: 4,
+            speedRating: 5,
+            sizeBytes: TinyASRPack.original.downloadSize,
+            languageSupport: .tinyASR,
+            badges: [.compact, .multilingual]
         ),
 
         // Parakeet TDT-CTC 110M - Smallest Parakeet, fused preprocessor+encoder
@@ -188,7 +202,7 @@ public struct ModelRegistry {
         var result = allModels
 
         if let language = languageSupport {
-            result = result.filter { $0.languageSupport == language }
+            result = result.filter { language == .multilingual ? $0.type.isMultilingual : $0.languageSupport == language }
         }
 
         if !badges.isEmpty {

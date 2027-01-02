@@ -13,6 +13,7 @@ let package = Package(
         ),
     ],
     dependencies: [
+        .package(url: "https://github.com/skulkworks/TinyASRSwift.git", exact: "0.3.0"),
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.12.0"),
         // 0.15.5 is the floor: earlier releases fail to compile under Swift 6.3's
         // strict concurrency checking (data-race errors inside StreamingAsrManager).
@@ -34,6 +35,7 @@ let package = Package(
         .target(
             name: "FoxSayFeature",
             dependencies: [
+                .product(name: "TinyASR", package: "TinyASRSwift"),
                 "WhisperKit",
                 "FluidAudio",
                 .product(name: "MLXLLM", package: "mlx-swift-lm"),

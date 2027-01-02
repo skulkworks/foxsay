@@ -94,6 +94,9 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
     // Streaming via FluidAudio — transcribes while you speak
     case nemotronStreaming = "nemotron-streaming"
 
+    // Preserve the saved selection and shared cache of the original three-language build.
+    case tinyASR = "tinyasr-en-ru-uk"
+
     // Legacy alias
     case whisperKit = "whisperkit"
 
@@ -110,6 +113,7 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .parakeetTdtCtc110m: return "Parakeet TDT-CTC 110M"
         case .parakeetJa: return "Parakeet Japanese"
         case .nemotronStreaming: return "Nemotron Streaming"
+        case .tinyASR: return "tinyasr"
         }
     }
 
@@ -124,6 +128,7 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .parakeetTdtCtc110m: return "Parakeet 110M"
         case .parakeetJa: return "Parakeet JA"
         case .nemotronStreaming: return "Nemotron Live"
+        case .tinyASR: return displayName
         }
     }
 
@@ -147,12 +152,14 @@ public enum ModelType: String, CaseIterable, Identifiable, Codable, Sendable {
             return "Japanese-only, tuned for Japanese speech (~620MB)"
         case .nemotronStreaming:
             return "Types as you speak, English (~590MB)"
+        case .tinyASR:
+            return "Choose a language to download its pack (30–40 MB)."
         }
     }
 
     public var isMultilingual: Bool {
         switch self {
-        case .whisperTiny, .whisperBase, .whisperKit, .whisperSmall, .whisperLargeTurbo, .parakeetV3:
+        case .whisperTiny, .whisperBase, .whisperKit, .whisperSmall, .whisperLargeTurbo, .parakeetV3, .tinyASR:
             return true
         case .parakeetV2, .parakeetTdtCtc110m, .parakeetJa, .nemotronStreaming:
             return false

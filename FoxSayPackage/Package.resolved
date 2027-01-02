@@ -1,5 +1,5 @@
 {
-  "originHash" : "4264c3c595f387f1fda23f4e3e5898fad6d6a81e315e2503ab14ebfec2ab9ca7",
+  "originHash" : "2433213cf4abff3d8493eebcb8338e8a087b5dc3afb1caa151b14b542e39697c",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -152,6 +152,15 @@
       "state" : {
         "revision" : "150169bfba0889c229a2ce7494cf8949f18e6906",
         "version" : "1.1.9"
+      }
+    },
+    {
+      "identity" : "tinyasrswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/skulkworks/TinyASRSwift.git",
+      "state" : {
+        "revision" : "706a0c8591e524e80a542babc6b07658ccfcd8cb",
+        "version" : "0.3.0"
       }
     },
     {
