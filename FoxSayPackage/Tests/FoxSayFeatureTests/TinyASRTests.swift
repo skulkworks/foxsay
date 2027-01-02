@@ -49,7 +49,14 @@ struct TinyASRTests {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        #expect(TinyASRLanguage.saved(in: defaults) == .russian)
+        let initial = [
+            (["en-US"], "en"), (["ru-RU"], "ru"), (["pt-BR", "en-US"], "pt"), (["nb-NO"], "no-Bokmål"),
+            (["zh-Hant-TW"], "zh-Hant"), (["zh-Hans-CN"], "zh-Hans"), (["sr-Latn-RS"], "sr_latn"),
+            (["cy-GB", "fr-FR"], "fr"), (["cy-GB"], "en"), ([], "en"),
+        ]
+        for (preferred, code) in initial {
+            #expect(TinyASRLanguage.saved(in: defaults, preferred: preferred).id == code)
+        }
         #expect(TinyASRLanguage.search(" EN ").first?.id == "en")
         #expect(TinyASRLanguage.search("  ") == TinyASRLanguage.all)
         let cases = [
@@ -67,7 +74,7 @@ struct TinyASRTests {
             #expect(language.pack(in: directory).name == name)
         }
         defaults.set("unknown", forKey: TinyASRLanguage.defaultsKey)
-        #expect(TinyASRLanguage.saved(in: defaults) == .russian)
+        #expect(TinyASRLanguage.saved(in: defaults, preferred: ["de-DE"]).id == "de")
     }
 
     @Test("An existing compatible pack is preferred over another download and verified before use")

@@ -94,8 +94,8 @@ The following engines implement `TranscriptionEngine`.
 
 Choose **tinyasr** in the setup assistant or **Speech Models**, then search for
 a language by name or code. Selecting a language downloads its pack and, on
-first use, the shared Silero voice detector (about 2 MB). Russian is the initial
-tinyasr language. Launching FoxSay or opening the picker starts no downloads.
+first use, the shared Silero voice detector (about 2 MB). The initial
+language follows your Mac, or English if tinyasr doesn't support it. Launching FoxSay or opening the picker starts no downloads.
 
 The 38 [language packs](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)
 cover 75 languages with 94 choices including dialects and writing systems.
@@ -304,7 +304,7 @@ FoxSayPackage/                   # Swift package with all feature code
 |---------|--------|---------|
 | WhisperKit | `argmaxinc/WhisperKit` (v0.12.0+) | Whisper speech recognition |
 | FluidAudio | `FluidInference/FluidAudio` (v0.15.5+) | Parakeet speech recognition |
-| TinyASRSwift | `cayde-6/TinyASRSwift` (0.3.0) | Native tinyasr runtime |
+| TinyASRSwift | `skulkworks/TinyASRSwift` (0.3.0) | Native tinyasr runtime |
 | mlx-swift-lm | `ml-explore/mlx-swift-lm` (v3.31.4+) | Local LLM inference via Apple MLX |
 | swift-huggingface | `huggingface/swift-huggingface` (v0.9.0+) | Hugging Face Hub client for model downloads |
 | swift-transformers | `huggingface/swift-transformers` (v1.1.6+) | Tokenizers |

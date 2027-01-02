@@ -127,9 +127,30 @@ struct TinyASRLanguage: Identifiable, Hashable, Sendable {
 
     private init(id: String) { self.id = id }
 
-    static func saved(in defaults: UserDefaults = .standard) -> Self {
+    static let english = Self(id: "en")
+
+    static func saved(in defaults: UserDefaults = .standard,
+                      preferred: [String] = Locale.preferredLanguages) -> Self {
         let code = defaults.string(forKey: defaultsKey)
-        return all.first { $0.id == code } ?? .russian
+        return all.first { $0.id == code } ?? initial(for: preferred)
+    }
+
+    /// Start on the Mac's own language, so the setup assistant's Download
+    /// button fetches a pack the person can dictate in.
+    private static func initial(for preferred: [String]) -> Self {
+        for identifier in preferred {
+            let locale = Locale.Language(identifier: identifier)
+            guard let code = locale.languageCode?.identifier else { continue }
+            if code == "nb" || code == "no" { return Self(id: "no-Bokmål") }
+            if code == "nn" { return Self(id: "no-Nynorsk") }
+            let script = locale.script?.identifier ?? ""
+            let candidates = ["\(code)-\(script)", "\(code)_\(script.lowercased())", code]
+            if let match = candidates.lazy.compactMap({ id in all.first { $0.id == id } }).first
+                ?? all.first(where: { $0.baseCode == code }) {
+                return match
+            }
+        }
+        return .english
     }
 
     func pack(in directory: URL) -> TinyASRPack {
